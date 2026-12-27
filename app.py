@@ -8,7 +8,7 @@ HOST = "127.0.0.1"
 PORT = 8765
 HEARTBEAT_TIMEOUT_SECONDS = 25
 MAX_BODY_BYTES = 4096
-STATE = {"last_heartbeat": None, "studio_version": None}
+STATE = {"last_heartbeat": None, "studio_version": None, "place_id": None, "game_id": None, "place_version": None}
 STATE_LOCK = Lock()
 
 
@@ -77,12 +77,22 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict):
                 raise ValueError("JSON object required")
             version = str(data.get("studio_version", "unknown"))[:80]
+            def safe_id(key):
+                value = data.get(key)
+                if value is None:
+                    return None
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise ValueError("IDs and versions must be non-negative integers")
+                return value
+            place_id = safe_id("place_id")
+            game_id = safe_id("game_id")
+            place_version = safe_id("place_version")
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             return self._send(400, {"error": "invalid_json"})
         now = datetime.now(timezone.utc).isoformat()
         with STATE_LOCK:
             STATE["last_heartbeat"] = now
-            STATE["studio_version"] = version
+            STATE["studio_version"] = version\n            STATE["place_id"] = place_id\n            STATE["game_id"] = game_id\n            STATE["place_version"] = place_version
         self._send(200, {"ok": True, "app": "BloxBot", "received_at": now})
 
     def do_OPTIONS(self):
