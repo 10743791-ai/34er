@@ -19,6 +19,7 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 - [x] Prune hidden folders and common dependency folders; skip symbolic links.
 - [x] Report oversized and unreadable files.
 - [x] Provide a lightweight desktop folder picker and read-only scan results.
+- [x] Run offline static review hints on local UTF-8 scripts and show line-numbered findings in the desktop app.
 - [ ] Add project-specific local memory.
 
 ## Milestone 2 — controlled file changes
