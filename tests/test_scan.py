@@ -41,7 +41,7 @@ class BloxBotScannerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             invalid = root / "invalid.lua"
-            invalid.write_bytes(b"\\xff\\xfe\\xfa")
+            invalid.write_bytes(bytes((255, 254, 250)))
             result = scan_project(root)
             self.assertEqual(result["script_count"], 0)
             self.assertEqual(result["unreadable_files"], [str(invalid)])
