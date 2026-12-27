@@ -1,52 +1,79 @@
 """BloxBot desktop window.
 
-Uses only Python's standard library. Project scanning is read-only.
+Uses only Python's standard library. Scanning is read-only; edits require
+reviewing a diff and confirming an explicit approval prompt.
 """
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 
 from bloxbot_scan import scan_project
+from bloxbot_changes import apply_proposal, list_backups, make_diff, restore_backup
 
 
 class BloxBotWindow:
     def __init__(self, root):
         self.root = root
         self.root.title("BloxBot — Roblox Studio Assistant")
-        self.root.geometry("760x560")
-        self.root.minsize(560, 420)
+        self.root.geometry("900x820")
+        self.root.minsize(650, 600)
         self.folder = tk.StringVar()
         self.status = tk.StringVar(value="Choose a Roblox project folder to begin.")
+        self.selected_script = tk.StringVar()
+        self.selected_backup = tk.StringVar()
         self._build()
 
     def _build(self):
         outer = ttk.Frame(self.root, padding=14)
         outer.pack(fill="both", expand=True)
-
         ttk.Label(outer, text="BloxBot", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        ttk.Label(
-            outer,
-            text="Project inspection • Read-only mode • No files will be changed",
-            foreground="#555555"
-        ).pack(anchor="w", pady=(0, 14))
+        ttk.Label(outer, text="Project inspection • Reviewed changes • Backups before writing",
+                  foreground="#555555").pack(anchor="w", pady=(0, 14))
 
         choose = ttk.Frame(outer)
         choose.pack(fill="x")
         ttk.Entry(choose, textvariable=self.folder).pack(side="left", fill="x", expand=True)
         ttk.Button(choose, text="Choose folder…", command=self.choose_folder).pack(side="left", padx=(8, 0))
         ttk.Button(choose, text="Scan project", command=self.scan).pack(side="left", padx=(8, 0))
+        ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=8)
 
-        ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=10)
-
-        self.output = tk.Text(outer, wrap="word", height=20, state="disabled",
-                              font=("Consolas", 10), padx=8, pady=8)
+        self.output = tk.Text(outer, wrap="word", height=10, state="disabled",
+                              font=("Consolas", 9), padx=8, pady=8)
         self.output.pack(fill="both", expand=True)
-        self.output.tag_configure("heading", font=("Segoe UI", 11, "bold"))
-        self.output.tag_configure("warning", foreground="#9b4b00")
+        ttk.Separator(outer).pack(fill="x", pady=10)
+
+        ttk.Label(outer, text="1. Select an existing script").pack(anchor="w")
+        script_row = ttk.Frame(outer)
+        script_row.pack(fill="x", pady=4)
+        self.script_box = ttk.Combobox(script_row, textvariable=self.selected_script, state="readonly")
+        self.script_box.pack(side="left", fill="x", expand=True)
+        ttk.Button(script_row, text="Load script", command=self.load_script).pack(side="left", padx=6)
+
+        ttk.Label(outer, text="2. Proposed content (edit this copy; original stays untouched until approval)").pack(anchor="w")
+        self.proposal = tk.Text(outer, wrap="none", height=9, font=("Consolas", 9), padx=8, pady=8)
+        self.proposal.pack(fill="both", expand=True, pady=4)
+
+        action_row = ttk.Frame(outer)
+        action_row.pack(fill="x", pady=4)
+        ttk.Button(action_row, text="Preview diff", command=self.preview_diff).pack(side="left")
+        ttk.Button(action_row, text="Apply approved change", command=self.apply_change).pack(side="left", padx=6)
+        ttk.Button(action_row, text="Refresh backups", command=self.refresh_backups).pack(side="left")
+
+        ttk.Label(outer, text="3. Diff preview").pack(anchor="w")
+        self.diff_output = tk.Text(outer, wrap="none", height=8, state="disabled",
+                                   font=("Consolas", 9), padx=8, pady=8)
+        self.diff_output.pack(fill="both", expand=True, pady=4)
+
+        restore_row = ttk.Frame(outer)
+        restore_row.pack(fill="x", pady=4)
+        ttk.Label(restore_row, text="Backup:").pack(side="left")
+        self.backup_box = ttk.Combobox(restore_row, textvariable=self.selected_backup, state="readonly", width=35)
+        self.backup_box.pack(side="left", padx=6)
+        ttk.Button(restore_row, text="Restore selected backup", command=self.restore).pack(side="left")
 
         footer = ttk.Frame(outer)
-        footer.pack(fill="x", pady=(10, 0))
-        ttk.Label(footer, text="BloxBot prototype • Scanning is read-only").pack(side="left")
+        footer.pack(fill="x", pady=(8, 0))
+        ttk.Label(footer, text="BloxBot prototype • No Luau code is executed").pack(side="left")
         ttk.Button(footer, text="Close", command=self.root.destroy).pack(side="right")
 
     def choose_folder(self):
@@ -54,50 +81,129 @@ class BloxBotWindow:
         if selected:
             self.folder.set(selected)
             self.status.set("Folder selected. Click Scan project.")
+            self.script_box["values"] = ()
+            self.backup_box["values"] = ()
 
-    def _write(self, text, tag=None):
-        self.output.configure(state="normal")
-        self.output.delete("1.0", "end")
-        self.output.insert("end", text, tag)
-        self.output.configure(state="disabled")
+    def _write(self, widget, content):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("end", content)
+        widget.configure(state="disabled")
 
-    def scan(self):
+    def _root(self):
         folder = self.folder.get().strip()
         if not folder:
-            messagebox.showinfo("Choose a folder", "First choose the folder of your Roblox project.")
-            return
-        self.status.set("Scanning…")
-        self.root.update_idletasks()
-        try:
-            result = scan_project(Path(folder))
-        except (OSError, ValueError) as exc:
-            self.status.set("Scan failed.")
-            messagebox.showerror("Could not scan folder", str(exc))
-            return
+            raise ValueError("Choose a project folder first.")
+        return Path(folder).expanduser().resolve(strict=True)
 
-        lines = [
-            "PROJECT SCAN — READ ONLY",
-            "=" * 56,
-            f"Folder: {result['root']}",
-            f"Luau scripts found: {result['script_count']}",
-            "",
-            "SCRIPTS",
-            "-" * 56,
-        ]
+    def scan(self):
+        try:
+            result = scan_project(self._root())
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Could not scan folder", str(exc))
+            self.status.set("Scan failed.")
+            return
+        lines = ["PROJECT SCAN", "=" * 50, f"Folder: {result['root']}",
+                 f"Luau scripts found: {result['script_count']}", "", "SCRIPTS", "-" * 50]
         lines.extend(f"  • {name}" for name in result["scripts"] or ["No .lua or .luau files found."])
-        lines.extend(["", "EXACT DUPLICATES", "-" * 56])
-        if result["duplicate_groups"]:
-            for group in result["duplicate_groups"]:
-                lines.append("  • " + "  =  ".join(group))
-        else:
-            lines.append("  None found.")
-        if result["skipped_large_files"]:
-            lines.extend(["", f"Files skipped (over 1 MB): {len(result['skipped_large_files'])}"])
-        if result["unreadable_files"]:
-            lines.extend(["", f"Files that could not be read: {len(result['unreadable_files'])}"])
-        lines.extend(["", "No files were created, edited, moved, or deleted."])
-        self._write("\n".join(lines))
+        lines.extend(["", "EXACT DUPLICATES", "-" * 50])
+        for group in result["duplicate_groups"] or [["None found."]]:
+            lines.append("  • " + "  =  ".join(group))
+        lines.append("\nScanning is read-only. Editing requires a separate approval.")
+        self._write(self.output, "\n".join(lines))
+        self.script_box["values"] = result["scripts"]
         self.status.set(f"Scan complete: {result['script_count']} script(s) found.")
+        self.refresh_backups()
+
+    def load_script(self):
+        try:
+            root = self._root()
+            relative = self.selected_script.get()
+            if not relative:
+                raise ValueError("Choose a script from the list.")
+            target = (root / relative).resolve(strict=True)
+            target.relative_to(root)
+            if target.is_symlink() or target.suffix.lower() not in {".lua", ".luau"}:
+                raise ValueError("Invalid script selection.")
+            if target.stat().st_size > 1_000_000:
+                raise ValueError("File exceeds the 1 MB safety limit.")
+            content = target.read_text(encoding="utf-8")
+            self.proposal.delete("1.0", "end")
+            self.proposal.insert("1.0", content)
+            self.status.set(f"Loaded {relative}. Original file is still unchanged.")
+            self.preview_diff()
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Cannot load script", str(exc))
+
+    def preview_diff(self):
+        try:
+            root = self._root()
+            relative = self.selected_script.get()
+            if not relative:
+                raise ValueError("Choose and load a script first.")
+            target = (root / relative).resolve(strict=True)
+            target.relative_to(root)
+            original = target.read_text(encoding="utf-8")
+            proposed = self.proposal.get("1.0", "end-1c")
+            diff = make_diff(relative, original, proposed)
+            self._write(self.diff_output, diff or "No differences.")
+            self.status.set("Diff preview generated. Review every change before applying.")
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Cannot create diff", str(exc))
+
+    def apply_change(self):
+        try:
+            root = self._root()
+            relative = self.selected_script.get()
+            if not relative:
+                raise ValueError("Choose a script first.")
+            self.preview_diff()
+            if self.diff_output.get("1.0", "end-1c") == "No differences.":
+                return
+            approved = messagebox.askyesno(
+                "Confirm file modification",
+                f"Apply the reviewed proposal to:\n{relative}\n\n"
+                "A backup will be created first. This action changes your project file. Continue?"
+            )
+            if not approved:
+                self.status.set("Change cancelled. Original file remains unchanged.")
+                return
+            result = apply_proposal(root, relative, self.proposal.get("1.0", "end-1c"), approved=True)
+            self.status.set(f"Applied {result['target']}. Backup: {result['backup_id']}")
+            messagebox.showinfo("Change applied", f"Backup created:\n{result['backup_file']}")
+            self.refresh_backups()
+            self.preview_diff()
+        except (OSError, ValueError, PermissionError) as exc:
+            messagebox.showerror("Change not applied", str(exc))
+
+    def refresh_backups(self):
+        try:
+            backups = list_backups(self._root())
+            values = [p.name for p in backups]
+            self.backup_box["values"] = values
+            self.selected_backup.set(values[0] if values else "")
+        except (OSError, ValueError):
+            self.backup_box["values"] = ()
+
+    def restore(self):
+        try:
+            root = self._root()
+            backup_id = self.selected_backup.get()
+            if not backup_id:
+                raise ValueError("There are no backups to restore.")
+            if not messagebox.askyesno(
+                "Confirm restore",
+                f"Restore the selected backup ({backup_id})?\nThe current file will be replaced."
+            ):
+                return
+            relative = restore_backup(root, backup_id, approved=True)
+            self.status.set(f"Restored {relative} from backup {backup_id}.")
+            messagebox.showinfo("Restore complete", f"Restored: {relative}")
+            self.scan()
+            if self.selected_script.get() == relative:
+                self.load_script()
+        except (OSError, ValueError, PermissionError) as exc:
+            messagebox.showerror("Restore failed", str(exc))
 
 
 def main():
