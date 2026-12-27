@@ -86,6 +86,12 @@ class GeminiClientTests(unittest.TestCase):
                 propose_change("   \n\t", "Improve this script.", "key")
         build_opener.assert_not_called()
 
+    def test_invalid_instruction_unicode_is_rejected_before_network_request(self):
+        with patch("bloxbot_gemini.build_opener") as build_opener:
+            with self.assertRaisesRegex(ValueError, "Unicode no válidos"):
+                propose_change("print('x')", "\ud800", "key")
+        build_opener.assert_not_called()
+
     def test_non_string_api_key_is_rejected_before_network_request(self):
         with patch("bloxbot_gemini.build_opener") as build_opener:
             with patch.dict("os.environ", {"GEMINI_API_KEY": ""}):
@@ -138,6 +144,15 @@ class GeminiClientTests(unittest.TestCase):
                 }],
             })
             with self.assertRaisesRegex(GeminiAPIError, "cortó la propuesta"):
+                propose_change("print('x')", "Improve this script.", "key")
+
+    def test_invalid_unicode_in_response_is_rejected(self):
+        with patch("bloxbot_gemini.build_opener") as build_opener:
+            build_opener.return_value.open.return_value = FakeResponse({
+                "summary": "Done",
+                "proposal": "\ud800",
+            })
+            with self.assertRaisesRegex(GeminiAPIError, "Unicode no válido"):
                 propose_change("print('x')", "Improve this script.", "key")
 
 

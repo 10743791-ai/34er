@@ -40,6 +40,10 @@ def propose_change(source, instruction, api_key=None, model=None):
         raise ValueError("Describe el cambio que quieres que proponga Gemini.")
     if len(instruction) > MAX_INSTRUCTION_CHARACTERS:
         raise ValueError("La solicitud no puede superar los 2.000 caracteres.")
+    try:
+        instruction.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("La instrucción contiene caracteres Unicode no válidos.") from None
 
     api_key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
     if (
@@ -148,6 +152,13 @@ def propose_change(source, instruction, api_key=None, model=None):
     proposal = result.get("proposal") if isinstance(result, dict) else None
     if not isinstance(summary, str) or not isinstance(proposal, str) or not proposal.strip():
         raise GeminiAPIError("Gemini no devolvió un resumen y un script completos.")
-    if len(proposal.encode("utf-8")) > 1_000_000:
+    try:
+        summary_bytes = summary.strip().encode("utf-8")
+        proposal_bytes = proposal.encode("utf-8")
+    except UnicodeEncodeError:
+        raise GeminiAPIError("Gemini devolvió texto Unicode no válido.") from None
+    if len(summary_bytes) > 16_384:
+        raise GeminiAPIError("El resumen de Gemini es demasiado largo.")
+    if len(proposal_bytes) > 1_000_000:
         raise GeminiAPIError("La propuesta supera el límite de seguridad de 1 MB.")
     return {"summary": summary.strip(), "proposal": proposal}
