@@ -22,7 +22,7 @@ def _project_root(root):
 
 
 def _safe_target(root, relative_path):
-    candidate_text = str(relative_path).replace("\\\\", "/")
+    candidate_text = str(relative_path).replace("\\", "/")
     candidate = Path(candidate_text)
     if candidate.is_absolute() or not candidate_text or any(part in {"", ".", ".."} for part in candidate.parts):
         raise ValueError("Choose a relative file path inside the project.")
