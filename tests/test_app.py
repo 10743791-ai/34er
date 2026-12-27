@@ -35,6 +35,7 @@ class BloxBotHTTPTests(unittest.TestCase):
         with app.SCAN_LOCK:
             app.ACTIVE_SCAN = None
             app.LATEST_SCAN = None
+            app.PREVIOUS_SCAN_INDEX = None
 
     def post_path(self, path, data, content_type="application/json"):
         body = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
@@ -158,6 +159,8 @@ class BloxBotHTTPTests(unittest.TestCase):
         with urlopen(self.base + "/studio/scan/latest", timeout=2) as response:
             latest = json.loads(response.read())
 
+        self.assertFalse(latest["changes"]["available"])
+        self.assertEqual(latest["changes"]["baseline_scripts"], 1)
         self.assertEqual(latest["summary"]["instance_count"], 1)
         self.assertEqual(latest["summary"]["script_count"], 1)
         self.assertEqual(latest["summary"]["warning_count"], 1)
