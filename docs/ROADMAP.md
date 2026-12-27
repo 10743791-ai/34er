@@ -70,7 +70,7 @@ BloxBot sigue siendo un prototipo de asistente local para Windows. El código te
 ## Comprobaciones automáticas y aceptación
 
 - [x] GitHub Actions compila los archivos Python y ejecuta pruebas unitarias con Python 3.10, 3.11 y 3.12 en pushes a cualquier rama, pull requests hacia `main` y ejecución manual.
-- [ ] Confirmar que las acciones de GitHub pasan con estos cambios en Python 3.10, 3.11 y 3.12.
+- [x] Confirmar mediante ejecución manual que las acciones de GitHub pasan en Python 3.10, 3.11 y 3.12.
 - [ ] Verificar la aplicación y el plugin juntos en Windows y Roblox Studio.
 
 El plugin de Studio envía heartbeat y metadatos básicos de la experiencia. Cuando el usuario inicia un análisis de forma explícita, lee nombres, rutas, clases y código fuente del Explorer para análisis local; no lee datos de jugadores ni modifica el lugar. La edición remota desde Studio sigue deshabilitada. El antiguo repositorio del bot de Discord es independiente y no debe modificarse como parte del trabajo de BloxBot.
