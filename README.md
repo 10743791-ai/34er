@@ -6,10 +6,13 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 
 - Local companion bound only to `127.0.0.1:8765`.
 - Health endpoint reports heartbeat age/timeout, connection status, and the open experience Place ID, Game ID, and place version. Heartbeat data is size-limited and validated before shared state changes.
+- The Studio dock widget can run a user-initiated, read-only Explorer and script scan. It sends bounded chunks to the local companion, which analyses scripts without executing or changing them.
+- The scan report includes Explorer paths/names/classes, source hashes, duplicate scripts, and heuristic hints for `loadstring`, legacy scheduling calls, TODO markers, and possible non-yielding infinite loops. These are review hints, not a Luau compiler or proof of defects.
+- Raw script source is used only in memory for local analysis, then discarded. The latest report (without raw source) is kept in memory until the companion closes or a newer scan replaces it.
 - Studio plugin can connect/disconnect, reports connection state changes, and automatically retries failed localhost requests with backoff (5–30 seconds); normal heartbeats run every 15 seconds.
 - Read-only Luau scanner inventories `.lua` and `.luau` files, prunes ignored folders, reports oversized/unreadable files, and detects exact duplicates by SHA-256.
 - Desktop connection checks run in a worker thread so slow localhost responses do not freeze the Tkinter window.
-- A lightweight desktop window lets you scan projects, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates for server, client, and module scripts.
+- The desktop window can load the latest Studio scan report. It also lets you scan local project folders, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates.
 - Automated tests cover API validation/timeout, scanning, guarded edits, atomic writes, backup integrity, reversible restores, and stale-preview protection.
 - No paid AI API or third-party Python package is required for these features.
 
@@ -34,7 +37,9 @@ Open [http://127.0.0.1:8765/health](http://127.0.0.1:8765/health). The response 
 2. In Studio, click the BloxBot toolbar button.
 3. If Studio asks permission for localhost communication, approve it only if you trust this local project.
 4. Open the health URL again. `studio_connected` should become `true` while heartbeats continue.
-5. Click the toolbar button again to disconnect.
+5. Open the **BloxBot** dock widget from the Studio toolbar. The widget explains what data is sent locally. Click **Scan Explorer + scripts** to start a scan. Review its status message when it finishes.
+
+6. Click the toolbar button again to disconnect.
 
 Roblox documents that Studio plugins can communicate with software on the same computer through `localhost` or `127.0.0.1`, and may request permission for the address. See the [Roblox Creator Hub HTTP documentation](https://create.roblox.com/docs/cloud-services/http-service).
 
@@ -46,7 +51,7 @@ Run:
 py -3 bloxbot_desktop.py
 ```
 
-The desktop window checks the local companion every 3 seconds and displays whether Studio is connected, along with the Place ID, Game ID, and place version. Use **Refresh connection** to check immediately. This status is read-only.
+The desktop window checks the local companion every 3 seconds and displays whether Studio is connected, along with the Place ID, Game ID, and place version. Use **Refresh connection** to check immediately. Click **Load Studio scan** to display the latest report. The report is read-only.
 
 Click **Choose folder…**, select your project folder, then click **Scan project**. The window lists Luau files and exact duplicates. It does not modify the project.
 
@@ -73,7 +78,9 @@ py -m unittest discover -s tests -v
 ## Safety and honest status
 
 - The local service is not exposed to the public internet.
-- The current Studio plugin sends a heartbeat and basic experience identifiers (Place ID, Game ID, place version); it does not read scripts, object names, player data, or change anything inside Studio.
+- The Studio plugin sends a heartbeat and basic experience identifiers. When you explicitly click **Scan Explorer + scripts**, it reads Explorer names/paths/classes and script source through `ScriptEditorService:GetEditorSource()` and sends those details only to the local companion at `127.0.0.1`. It does not read player data or modify anything in Studio.
+- Scan limits: 1,500 Explorer instances, 500 scripts, 20 KB per script, and 2 MB of script source per scan. Scripts that are too large or unavailable are listed as skipped.
+- The companion analyses script text in memory, discards raw source after analysis, and retains only the latest report in memory. Closing `app.py` clears that report.
 - The scanner reads files only from the folder explicitly supplied by the user.
 - Automatic AI code generation, project memory, optional AI provider, and Discord integration are not yet implemented. Script creation uses code that you enter manually; editing existing scripts has backup and restore support.
 - Never commit passwords, API keys, or private credentials.
