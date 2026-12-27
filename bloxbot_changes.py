@@ -51,6 +51,53 @@ def make_diff(relative_path, original, proposed):
     ))
 
 
+def preview_new_script(root, relative_path, proposed_text):
+    """Validate and show a diff for a script that does not exist yet."""
+    if not isinstance(proposed_text, str):
+        raise ValueError("Proposed content must be text.")
+    if len(proposed_text.encode("utf-8")) > MAX_FILE_BYTES:
+        raise ValueError("The proposed file exceeds the 1 MB safety limit.")
+    root = _project_root(root)
+    target, relative = _safe_target(root, relative_path)
+    if not target.parent.is_dir():
+        raise ValueError("The destination folder must already exist inside the project.")
+    if target.exists():
+        raise FileExistsError("A file already exists at this path. BloxBot will not overwrite it.")
+    diff = "".join(difflib.unified_diff([], proposed_text.splitlines(keepends=True),
+        fromfile="/dev/null", tofile=f"b/{relative}"))
+    return {"target": relative, "diff": diff or "The new file is empty."}
+
+
+def create_script(root, relative_path, proposed_text, approved=False, expected_proposed_sha256=None):
+    """Create a new Luau file only after approval; never overwrite an existing path."""
+    if approved is not True:
+        raise PermissionError("Explicit approval is required before creating a script.")
+    if not isinstance(proposed_text, str):
+        raise ValueError("Proposed content must be text.")
+    content_bytes = proposed_text.encode("utf-8")
+    if len(content_bytes) > MAX_FILE_BYTES:
+        raise ValueError("The proposed file exceeds the 1 MB safety limit.")
+    proposed_hash = hashlib.sha256(content_bytes).hexdigest()
+    if expected_proposed_sha256 is not None and proposed_hash != expected_proposed_sha256:
+        raise ValueError("The proposed content changed after review. Preview it again before approving.")
+    root = _project_root(root)
+    target, relative = _safe_target(root, relative_path)
+    if not target.parent.is_dir():
+        raise ValueError("The destination folder must already exist inside the project.")
+    if target.exists():
+        raise FileExistsError("A file already exists at this path. BloxBot will not overwrite it.")
+    try:
+        with target.open("x", encoding="utf-8", newline="") as handle:
+            handle.write(proposed_text)
+    except FileExistsError:
+        raise FileExistsError("A file already exists at this path. BloxBot will not overwrite it.") from None
+    saved_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+    if saved_hash != proposed_hash:
+        target.unlink(missing_ok=True)
+        raise OSError("Created file verification failed; the incomplete file was removed.")
+    return {"target": relative, "sha256": saved_hash}
+
+
 def apply_proposal(root, relative_path, proposed_text, approved=False, expected_original_sha256=None):
     if approved is not True:
         raise PermissionError("Explicit approval is required before writing.")
