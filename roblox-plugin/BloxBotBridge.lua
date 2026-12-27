@@ -176,7 +176,7 @@ local function sendHeartbeat(expectedGeneration)
     end
     connected = false
     failureLogged = true
-    setConnectionText("Connection: offline — start app.py in Windows")
+    setConnectionText("Connection: offline — start BloxBot on this PC")
     connectionButton.Text = "Disconnect (retrying)"
     return false
 end
