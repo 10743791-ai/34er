@@ -35,7 +35,10 @@ class SarifExportTests(unittest.TestCase):
                          "ServerScriptService/Main%20Script")
         self.assertEqual(findings[1]["level"], "note")
         self.assertEqual(run["properties"]["sourceCodeIncluded"], False)
-        fingerprint = findings[0]["partialFingerprints"]["primaryLocationLineHash"]
+        fingerprints = findings[0]["partialFingerprints"]
+        self.assertEqual(set(fingerprints), {"bloxbot/findingFingerprint"})
+        self.assertNotIn("primaryLocationLineHash", fingerprints)
+        fingerprint = fingerprints["bloxbot/findingFingerprint"]
         self.assertEqual(len(fingerprint), 64)
 
         serialized = json.dumps(result)
@@ -50,7 +53,7 @@ class SarifExportTests(unittest.TestCase):
                     {"code": "legacy-wait", "severity": "info", "line": line,
                      "message": "Use task.wait."}
                 ]}],
-            })["runs"][0]["results"][0]["partialFingerprints"]["primaryLocationLineHash"]
+            })["runs"][0]["results"][0]["partialFingerprints"]["bloxbot/findingFingerprint"]
 
         self.assertEqual(export(4), export(4))
         self.assertNotEqual(export(4), export(5))
