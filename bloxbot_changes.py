@@ -13,6 +13,7 @@ ALLOWED_EXTENSIONS = {".lua", ".luau"}
 MAX_FILE_BYTES = 1_000_000
 BACKUP_DIR = ".bloxbot_backups"
 BACKUP_MANIFEST = ".bloxbot-manifest.json"
+MAX_MANIFEST_BYTES = 16_384
 
 
 def _project_root(root):
@@ -182,7 +183,7 @@ def create_script(root, relative_path, proposed_text, approved=False, expected_p
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        saved_hash = _sha256(target.read_bytes())
+        saved_hash = _sha256(_read_limited(target, MAX_FILE_BYTES, "Saved file"))
         if saved_hash != proposed_hash:
             raise OSError("Created file verification failed.")
     except FileExistsError:
@@ -226,12 +227,12 @@ def apply_proposal(root, relative_path, proposed_text, approved=False, expected_
         temporary = _write_temp(target, proposed_bytes)
 
         # Detect a concurrent edit made while the backup/temp file was prepared.
-        if _sha256(target.read_bytes()) != original_hash:
+        if _sha256(_read_limited(target, MAX_FILE_BYTES, "Current target")) != original_hash:
             raise ValueError("The file changed during approval. Review the diff again before applying.")
 
         os.replace(temporary, target)
         replaced = True
-        saved_hash = _sha256(target.read_bytes())
+        saved_hash = _sha256(_read_limited(target, MAX_FILE_BYTES, "Saved file"))
         if saved_hash != _sha256(proposed_bytes):
             raise OSError("Saved content verification failed.")
     except Exception:
@@ -342,7 +343,7 @@ def restore_backup(root, backup_id, approved=False):
     # verification because earlier versions did not save a checksum.
     if manifest_path.exists():
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = json.loads(_read_limited(manifest_path, MAX_MANIFEST_BYTES, "Backup integrity manifest").decode("utf-8"))
         except (OSError, ValueError, json.JSONDecodeError):
             raise ValueError("Backup integrity manifest is missing or invalid.") from None
         expected_path = backup_file.relative_to(backup_dir).as_posix()
@@ -386,7 +387,7 @@ def restore_backup(root, backup_id, approved=False):
                 )
         else:
             try:
-                latest_bytes = target.read_bytes()
+                latest_bytes = _read_limited(target, MAX_FILE_BYTES, "Current target")
             except OSError:
                 raise ValueError(
                     "The restore target changed or disappeared during restore. Review it first."
@@ -399,7 +400,7 @@ def restore_backup(root, backup_id, approved=False):
         os.replace(temporary, target)
         temporary = None
         replaced = True
-        if _sha256(target.read_bytes()) != _sha256(restore_bytes):
+        if _sha256(_read_limited(target, MAX_FILE_BYTES, "Restored file")) != _sha256(restore_bytes):
             raise OSError("Restored content verification failed.")
     except Exception as restore_error:
         if replaced and current_bytes is not None:
