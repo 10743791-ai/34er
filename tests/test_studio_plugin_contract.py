@@ -48,6 +48,12 @@ class StudioPluginSafetyContractTests(unittest.TestCase):
         self.assertIn("table.insert(chunkItems, item)", self.source)
         self.assertIn("table.remove(chunkItems)", self.source)
 
+    def test_scan_is_limited_to_project_services_not_studio_internals(self):
+        self.assertIn("local function getProjectDescendants()", self.source)
+        self.assertIn('"ServerScriptService"', self.source)
+        self.assertIn("local descendants = getProjectDescendants()", self.source)
+        self.assertNotIn("game:GetDescendants()", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

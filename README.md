@@ -22,7 +22,7 @@ Consulta la [gu√≠a de descarga y uso](DESCARGA_Y_USO.md) para ver los pasos, qu√
 
 - Local companion bound only to `127.0.0.1:8765`.
 - Health endpoint reports heartbeat age/timeout, connection status, and the open experience Place ID, Game ID, and place version. Heartbeat data is size-limited and validated before shared state changes.
-- The Studio dock widget can run a user-initiated, read-only Explorer and script scan. It sends bounded chunks to the local companion, which analyses scripts without executing or changing them.
+- The Studio dock widget can run a user-initiated, read-only Explorer and script scan. The scan covers project services (Workspace, ReplicatedStorage, ServerScriptService, StarterGui and similar), not Studio internals. It sends bounded chunks to the local companion, which analyses scripts without executing or changing them.
 - The scan report includes Explorer paths/names/classes, source hashes, duplicate scripts, and heuristic hints for `loadstring`, legacy scheduling calls, TODO markers, and possible non-yielding infinite loops. These are review hints, not a Luau compiler or proof of defects.
 - Raw script source is used only in memory for local analysis, then discarded. The latest report (without raw source) is kept in memory until the companion closes or a newer scan replaces it.
 - Consecutive Studio scans are compared by script path and SHA-256 only. BloxBot reports added, removed, modified, unchanged, unavailable, and recovered scripts without retaining previous source text; the baseline is memory-only and resets when the companion closes.

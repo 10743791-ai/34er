@@ -225,7 +225,18 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError(400, "json_object_required")
         return data
 
+    def _host_is_local(self):
+        """Reject DNS-rebinding requests that arrive under a foreign host name."""
+        host = self.headers.get("Host", "").strip().lower()
+        name, separator, port = host.rpartition(":")
+        if not separator or not port.isdigit():
+            name = host
+        return name in {"127.0.0.1", "localhost"}
+
     def do_GET(self):
+        if not self._host_is_local():
+            self._send(403, {"error": "forbidden_host"})
+            return
         if self.path == "/health":
             expire_active_scan()
             state = _state_snapshot()
@@ -507,6 +518,9 @@ class Handler(BaseHTTPRequestHandler):
                          "completed_at": completed_at, "source_retained": False})
 
     def do_POST(self):
+        if not self._host_is_local():
+            self._send(403, {"error": "forbidden_host"})
+            return
         if self.path == "/heartbeat":
             self._handle_heartbeat()
         elif self.path == "/studio/scan/start":

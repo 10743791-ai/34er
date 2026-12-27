@@ -131,6 +131,14 @@ def _store_backup(root, relative, content):
     return backup_id, backup_file
 
 
+def match_newlines(original, proposed):
+    """Use CRLF throughout the proposal when the original file uses only CRLF."""
+    crlf = original.count("\r\n")
+    if not crlf or crlf != original.count("\n"):
+        return proposed
+    return proposed.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
 def make_diff(relative_path, original, proposed):
     return "".join(difflib.unified_diff(
         original.splitlines(keepends=True),

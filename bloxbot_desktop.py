@@ -17,7 +17,7 @@ from urllib.request import urlopen
 from urllib.error import HTTPError
 
 from bloxbot_scan import scan_project
-from bloxbot_changes import MAX_FILE_BYTES, apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
+from bloxbot_changes import MAX_FILE_BYTES, apply_proposal, create_script, list_backups, make_diff, match_newlines, preview_new_script, restore_backup
 from bloxbot_report import prepare_report_export
 from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
 from bloxbot_ui_format import format_project_scan
@@ -969,7 +969,7 @@ class BloxBotWindow:
             original_bytes = _read_script_bytes_limited(target)
             original = original_bytes.decode("utf-8")
             proposed = self.proposal.get("1.0", "end-1c")
-            diff = make_diff(relative, original, proposed)
+            diff = make_diff(relative, original, match_newlines(original, proposed))
 
             self.reviewed_sha256 = hashlib.sha256(original_bytes).hexdigest()
             self.reviewed_proposal_sha256 = hashlib.sha256(proposed.encode("utf-8")).hexdigest()
@@ -1007,7 +1007,8 @@ class BloxBotWindow:
                 raise ValueError("Symbolic links are not allowed as edit targets.")
             target = unresolved_target.resolve(strict=True)
             target.relative_to(root)
-            current_hash = hashlib.sha256(_read_script_bytes_limited(target)).hexdigest()
+            current_bytes = _read_script_bytes_limited(target)
+            current_hash = hashlib.sha256(current_bytes).hexdigest()
             if current_hash != self.reviewed_sha256:
                 raise ValueError("The original file changed after preview. Review a new diff before applying.")
 
@@ -1024,6 +1025,7 @@ class BloxBotWindow:
                 self.status.set("Change cancelled. Original file remains unchanged.")
                 return
 
+            proposed = match_newlines(current_bytes.decode("utf-8"), proposed)
             result = apply_proposal(
                 root, relative, proposed,
                 approved=True, expected_original_sha256=self.reviewed_sha256

@@ -14,6 +14,9 @@ MAX_ANALYSIS_CACHE_ENTRIES = 128
 LONG_BRACKET_OPEN = re.compile(r"\[(=*)\[")
 BUSY_LOOP = re.compile(r"\bwhile\s+true\s+do\b")
 BLOCK_KEYWORD = re.compile(r"\b(?:while|for|function|if|do|repeat|end|until)\b")
+IF_EXPRESSION_PREFIX = re.compile(
+    r"(?:[=({\[,+\-*/%^<>.]|\b(?:return|and|or|not))\s*$"
+)
 YIELD_CALL = re.compile(
     r"\btask\.wait\s*\(|(?<![\w.])wait\s*\(|:Wait\s*\(|\.Heartbeat:Wait\s*\("
 )
@@ -69,7 +72,7 @@ def _mask_non_code(source):
 
     while index < length:
         # Quoted string: contents must not be treated as executable source.
-        if source[index] in ("'", '"'):
+        if source[index] in ("'", '"', "`"):
             quote = source[index]
             start = index
             index += 1
@@ -80,6 +83,8 @@ def _mask_non_code(source):
                     continue
                 if char == quote:
                     index += 1
+                    break
+                if char in "\r\n" and quote != "`":
                     break
                 index += 1
             _mask_region(code_chars, source, start, min(index, length))
@@ -134,8 +139,12 @@ def _busy_loop_bodies(code_only):
                 "match": match,
                 "awaiting_do": True,
             })
-        elif keyword in {"function", "if"}:
+        elif keyword == "function":
             stack.append({"kind": keyword, "busy": False})
+        elif keyword == "if":
+            prefix = code_only[max(0, token.start() - 80):token.start()]
+            if not IF_EXPRESSION_PREFIX.search(prefix):
+                stack.append({"kind": keyword, "busy": False})
         elif keyword == "repeat":
             stack.append({"kind": "repeat", "busy": False})
         elif keyword == "do":

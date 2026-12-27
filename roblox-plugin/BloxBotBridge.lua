@@ -102,6 +102,13 @@ local MAX_TOTAL_SOURCE_BYTES = 2000000
 local MAX_CHUNK_BODY_BYTES = 48 * 1024
 local MAX_CHUNK_ITEMS = 80
 
+-- Limit traversal to user project services rather than Studio internals.
+local SCAN_SERVICES = {
+    "Workspace", "Players", "Lighting", "MaterialService", "ReplicatedFirst",
+    "ReplicatedStorage", "ServerScriptService", "ServerStorage", "StarterGui",
+    "StarterPack", "StarterPlayer", "Teams", "SoundService", "TextChatService",
+}
+
 local running = false
 local connected = false
 local failureLogged = false
@@ -239,6 +246,22 @@ local function getDepth(instance)
     return depth
 end
 
+local function getProjectDescendants()
+    local result = {}
+    for _, serviceName in ipairs(SCAN_SERVICES) do
+        local ok, service = pcall(function()
+            return game:GetService(serviceName)
+        end)
+        if ok and service then
+            table.insert(result, service)
+            for _, instance in ipairs(service:GetDescendants()) do
+                table.insert(result, instance)
+            end
+        end
+    end
+    return result
+end
+
 local function cancelScan(scanId, token)
     if not scanId or not token then
         return
@@ -276,7 +299,7 @@ local function runReadOnlyScan()
         end
 
         assertScanActive()
-        local descendants = game:GetDescendants()
+        local descendants = getProjectDescendants()
         if #descendants > MAX_INSTANCES then
             error("This place has " .. tostring(#descendants)
                 .. " descendants. The safe scan limit is " .. tostring(MAX_INSTANCES)
