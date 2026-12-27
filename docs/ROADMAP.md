@@ -1,37 +1,58 @@
 # BloxBot roadmap
 
-## Milestone 0 — local connection scaffold
-- [x] Local companion binds only to 127.0.0.1.
-- [x] Health endpoint and Studio heartbeat endpoint.
-- [x] Studio plugin prototype sends a heartbeat.
-- [x] Basic automated HTTP tests.
-- [ ] Verify localhost permission prompt and plugin behavior on the user's PC.
+BloxBot remains a local Windows companion prototype. Completed code is not considered verified on the user's PC until it is exercised in Windows and Roblox Studio.
+
+## Milestone 0 — local connection
+
+- [x] Local companion binds only to 127.0.0.1:8765.
+- [x] Health and heartbeat endpoints with strict JSON, content-type, and request-size validation.
+- [x] Heartbeat age is measured with a monotonic clock and expires after 25 seconds.
+- [x] Studio plugin reports connection transitions and retries with bounded backoff.
+- [x] Unit tests cover API validation and connection expiry.
+- [ ] Verify localhost permission prompts and plugin behavior on the user's Windows PC.
 
 ## Milestone 1 — read-only project inspection
-- [x] User explicitly chooses a project folder through the scanner command.
+
+- [x] User explicitly chooses a project folder.
 - [x] Inventory .lua and .luau files.
 - [x] Detect exact duplicate files by SHA-256.
-- [x] Skip hidden folders, common dependency folders, and symbolic links.
-- [x] Add a safe graphical folder picker and read-only scan results.\n- [ ] Add project-specific local memory.
+- [x] Prune hidden folders and common dependency folders; skip symbolic links.
+- [x] Report oversized and unreadable files.
+- [x] Provide a lightweight desktop folder picker and read-only scan results.
+- [ ] Add project-specific local memory.
 
-## Milestone 2 — proposal and approval workflow
-- [ ] Draft changes without writing them.
-- [ ] Display unified diff.
-- [ ] Require explicit approval per change.
-- [ ] Back up each target before applying.
-- [ ] Verify result and support rollback.
+## Milestone 2 — controlled file changes
 
-
-- [x] Draft a replacement for an existing Luau file in the desktop UI.
-- [x] Preview unified diff before applying.
-- [x] Require an explicit confirmation and approval flag for writes/restores.
-- [x] Back up the original file and provide backup restore.
+- [x] Draft changes without writing them.
+- [x] Display a unified diff.
+- [x] Require the exact reviewed script, original file hash, and proposal hash to remain unchanged before applying.
+- [x] Require explicit approval for edits, new script creation, and restores.
+- [x] Create new .lua and .luau files without overwriting existing paths.
+- [x] Use temporary files and atomic replacement for edits/restores.
+- [x] Verify backups and saved content with SHA-256.
+- [x] Preserve the current file before restoring an older backup, so restores can also be undone.
+- [x] Test stale previews, path traversal, backup integrity, and reversible restores.
 - [ ] Verify the complete workflow on the user's Windows PC with a disposable test project.
 
-## Milestone 3 — optional AI and Discord integration
-- [ ] Basic local utilities work without a paid API.
-- [ ] External AI provider is optional and clearly disclosed.
-- [ ] Keep Discord bot integration isolated and preserve its existing commands.
+## Milestone 3 — deeper Studio bridge
 
-## Acceptance status
-The scanner is read-only and has automated tests. The full twelve acceptance tests are not yet complete. Features must be marked implemented only after they pass on a real Windows/Roblox Studio setup.
+- [x] Send connection heartbeat and basic Place ID, Game ID, and place version metadata.
+- [ ] Add read-only Explorer inventory with a clear permission boundary.
+- [ ] Add read-only script inspection through the Studio plugin.
+- [ ] Do not enable remote edits until preview, approval, backup, and rollback are verified end to end.
+
+## Milestone 4 — optional AI and Discord integration
+
+- [ ] Add optional AI planning; the basic app must continue to work without a paid API.
+- [ ] Add project memory with user-controlled storage and reset.
+- [ ] Keep Discord integration isolated and preserve the old Discord bot's existing commands.
+- [ ] Add notifications after the local workflow is stable.
+
+## Automated checks and acceptance
+
+- [x] GitHub Actions workflow compiles Python files and runs unit tests on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
+- [x] 26 unit tests passed in the development environment during the latest local validation.
+- [ ] Confirm the GitHub Actions run completes successfully.
+- [ ] Verify the full app and plugin together on Windows and Roblox Studio.
+
+The Studio plugin currently sends heartbeat and basic experience metadata only. It does not read scripts, object names, player data, or modify the place. The old Discord bot repository remains separate and must not be changed as part of BloxBot work.
