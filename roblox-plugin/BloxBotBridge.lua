@@ -1,16 +1,19 @@
--- BloxBot Studio bridge (connection-only prototype).
--- Install as a local Studio plugin. It does not read or modify game scripts.
+-- BloxBot Studio bridge: connection-only prototype.
+-- This plugin sends a heartbeat; it does not inspect or edit place scripts.
 local HttpService = game:GetService("HttpService")
 local toolbar = plugin:CreateToolbar("BloxBot")
 local button = toolbar:CreateButton(
     "BloxBotStatus",
-    "Send a connection heartbeat to the local BloxBot companion",
+    "Connect or disconnect from the local BloxBot companion",
     "rbxassetid://4458901886",
     "BloxBot"
 )
+button.ClickableWhenViewportHidden = true
 
 local URL = "http://127.0.0.1:8765/heartbeat"
 local running = false
+local generation = 0
+local INTERVAL_SECONDS = 15
 
 local function sendHeartbeat()
     local ok, response = pcall(function()
@@ -26,26 +29,32 @@ local function sendHeartbeat()
         return true
     end
     button:SetActive(false)
-    warn("[BloxBot] Could not reach local companion. Check that app.py is running and Studio HTTP requests are permitted.")
+    warn("[BloxBot] Local companion unavailable. Start app.py and approve the plugin's localhost request if prompted.")
     return false
+end
+
+local function stop()
+    running = false
+    generation += 1
+    button:SetActive(false)
 end
 
 button.Click:Connect(function()
     if running then
-        running = false
-        button:SetActive(false)
+        stop()
+        print("[BloxBot] Disconnected.")
         return
     end
     running = true
-    sendHeartbeat()
+    generation += 1
+    local myGeneration = generation
+    print("[BloxBot] Connecting to local companion...")
     task.spawn(function()
-        while running do
-            task.wait(10)
-            if running then sendHeartbeat() end
+        while running and generation == myGeneration do
+            sendHeartbeat()
+            task.wait(INTERVAL_SECONDS)
         end
     end)
 end)
 
-plugin.Unloading:Connect(function()
-    running = false
-end)
+plugin.Unloading:Connect(stop)
