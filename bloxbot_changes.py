@@ -110,9 +110,9 @@ def _store_backup(root, relative, content):
             "size_bytes": len(content),
         }
         manifest_path = backup_dir / BACKUP_MANIFEST
-        with manifest_path.open("x", encoding="utf-8", newline="\\n") as handle:
+        with manifest_path.open("x", encoding="utf-8", newline="") as handle:
             json.dump(manifest, handle, ensure_ascii=True, sort_keys=True)
-            handle.write("\\n")
+            handle.write(chr(10))
             handle.flush()
             os.fsync(handle.fileno())
     except Exception:
