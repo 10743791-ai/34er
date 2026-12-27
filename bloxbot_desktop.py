@@ -18,6 +18,7 @@ from urllib.error import HTTPError
 from bloxbot_scan import scan_project
 from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
 from bloxbot_report import prepare_report_export
+from bloxbot_sarif import prepare_sarif_export
 
 
 class BloxBotWindow:
@@ -41,6 +42,7 @@ class BloxBotWindow:
         self._connection_results = queue.Queue()
         self._studio_scan_results = queue.Queue()
         self._export_results = queue.Queue()
+        self._sarif_export_results = queue.Queue()
         self._project_scan_results = queue.Queue()
         self._studio_scan_fetch_running = False
         self._export_running = False
@@ -68,6 +70,10 @@ class BloxBotWindow:
         connection_row = ttk.Frame(outer)
         connection_row.pack(fill="x", pady=(0, 4))
         ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
+        self.sarif_export_button = ttk.Button(
+            connection_row, text="Export SARIF", command=self.export_studio_sarif
+        )
+        self.sarif_export_button.pack(side="right", padx=(6, 0))
         self.export_button = ttk.Button(
             connection_row, text="Export Studio report", command=self.export_studio_scan
         )
@@ -219,6 +225,7 @@ class BloxBotWindow:
 
         self._export_running = True
         self.export_button.configure(state="disabled")
+        self.sarif_export_button.configure(state="disabled")
         self.status.set("Exporting report. Script source and tokens are excluded…")
         threading.Thread(
             target=self._write_studio_report_export,
@@ -276,6 +283,99 @@ class BloxBotWindow:
                 except OSError:
                     pass
 
+    def export_studio_sarif(self):
+        """Export static review findings as SARIF 2.1.0 without source code."""
+        if self._closing or self._export_running:
+            return
+        destination = filedialog.asksaveasfilename(
+            title="Export BloxBot SARIF findings",
+            defaultextension=".sarif",
+            filetypes=(("SARIF report", "*.sarif"), ("JSON report", "*.json"), ("All files", "*.*")),
+            initialfile="bloxbot-studio-findings.sarif",
+            confirmoverwrite=True,
+        )
+        if not destination:
+            return
+
+        self._export_running = True
+        self.export_button.configure(state="disabled")
+        self.sarif_export_button.configure(state="disabled")
+        self.status.set("Preparing SARIF findings. Source code and tokens are excluded…")
+        threading.Thread(
+            target=self._write_studio_sarif_export,
+            args=(destination,),
+            daemon=True,
+        ).start()
+        self.root.after(100, self._poll_sarif_export_result)
+
+    def _write_studio_sarif_export(self, destination):
+        temporary_path = None
+        try:
+            with urlopen("http://127.0.0.1:8765/studio/scan/latest", timeout=3.0) as response:
+                if response.status != 200:
+                    raise OSError(f"HTTP {response.status}")
+                raw = response.read(8_000_001)
+            if len(raw) > 8_000_000:
+                raise ValueError("Studio scan report exceeds the 8 MB export limit.")
+
+            report = json.loads(raw.decode("utf-8"))
+            sarif = prepare_sarif_export(report)
+            target = Path(destination).expanduser().resolve()
+            if not target.parent.is_dir():
+                raise ValueError("The selected destination folder does not exist.")
+
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                newline="\n",
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                dir=str(target.parent),
+                delete=False,
+            ) as temporary:
+                temporary_path = temporary.name
+                json.dump(sarif, temporary, ensure_ascii=False, indent=2)
+                temporary.write("\n")
+                temporary.flush()
+                os.fsync(temporary.fileno())
+
+            os.replace(temporary_path, target)
+            temporary_path = None
+            self._sarif_export_results.put(("success", str(target)))
+        except HTTPError as exc:
+            if exc.code == 404:
+                message = "No completed Studio scan exists yet. Run Scan Explorer + scripts first."
+            else:
+                message = f"Could not export Studio findings (HTTP {exc.code})."
+            self._sarif_export_results.put(("error", message))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            self._sarif_export_results.put(("error", f"SARIF export failed: {exc}"))
+        finally:
+            if temporary_path:
+                try:
+                    os.unlink(temporary_path)
+                except OSError:
+                    pass
+
+    def _poll_sarif_export_result(self):
+        if self._closing:
+            return
+        try:
+            status, result = self._sarif_export_results.get_nowait()
+        except queue.Empty:
+            self.root.after(100, self._poll_sarif_export_result)
+            return
+
+        self._export_running = False
+        self.export_button.configure(state="normal")
+        self.sarif_export_button.configure(state="normal")
+        if status == "success":
+            self.status.set("SARIF report exported. It contains review hints, not source code.")
+            messagebox.showinfo("SARIF exported", f"Saved report to:\n{result}")
+        else:
+            self.status.set("SARIF export failed.")
+            messagebox.showerror("SARIF export", result)
+
     def _poll_export_result(self):
         if self._closing:
             return
@@ -287,6 +387,7 @@ class BloxBotWindow:
 
         self._export_running = False
         self.export_button.configure(state="normal")
+        self.sarif_export_button.configure(state="normal")
         if status == "success":
             self.status.set("Studio report exported. The JSON file contains no script source or auth token.")
             messagebox.showinfo("Report exported", f"Saved report to:\\n{result}")
