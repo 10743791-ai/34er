@@ -79,6 +79,35 @@ class BloxBotScannerTests(unittest.TestCase):
             self.assertEqual(result["script_count"], 0)
             self.assertEqual(result["skipped_large_files"], ["growing.lua"])
 
+
+    def test_stops_at_script_count_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ("a.lua", "b.lua", "c.lua"):
+                (root / name).write_text("print('ok')", encoding="utf-8")
+
+            with patch("bloxbot_scan.MAX_PROJECT_SCRIPTS", 2):
+                result = scan_project(root)
+
+            self.assertEqual(result["script_count"], 2)
+            self.assertTrue(result["scan_limit_reached"])
+            self.assertEqual(result["total_source_bytes"], len("print('ok')") * 2)
+            self.assertEqual(result["scan_limits"]["max_scripts"], 2)
+
+    def test_stops_before_exceeding_total_source_byte_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "a.lua").write_text("123", encoding="utf-8")
+            (root / "b.lua").write_text("456", encoding="utf-8")
+
+            with patch("bloxbot_scan.MAX_TOTAL_SOURCE_BYTES", 5):
+                result = scan_project(root)
+
+            self.assertEqual(result["script_count"], 1)
+            self.assertTrue(result["scan_limit_reached"])
+            self.assertEqual(result["total_source_bytes"], 3)
+            self.assertEqual(result["scripts"], ["a.lua"])
+
     def test_reports_oversized_files(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
