@@ -34,6 +34,12 @@ class BloxBotAnalysisTests(unittest.TestCase):
         empty = analyze_source("B", "Script", " \n")
         self.assertIn("empty-script", {finding["code"] for finding in empty["findings"]})
 
+    def test_limits_findings_for_large_scripts(self):
+        source = "\n".join("-- TODO" for _ in range(60))
+        result = analyze_source("Large", "Script", source)
+        self.assertEqual(len(result["findings"]), 20)
+        self.assertEqual(result["findings_truncated"], 40)
+
     def test_script_duplicates_and_unavailable_sources(self):
         result = analyze_scripts([
             {"path": "A", "class_name": "Script", "source": "print('same')"},
