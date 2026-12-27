@@ -72,12 +72,23 @@ py -m unittest discover -s tests -v
 - The local service is not exposed to the public internet.
 - The current Studio plugin only sends a heartbeat; it does not read or change scripts inside Studio.
 - The scanner reads files only from the folder explicitly supplied by the user.
-- Automatic AI script generation, project memory, optional AI provider, and Discord integration are not yet implemented. The desktop prototype supports manual proposals, diffs, approval-gated edits, backups, and restore.
+- Automatic AI code generation, project memory, optional AI provider, and Discord integration are not yet implemented. Script creation uses code that you enter manually; editing existing scripts has backup and restore support.
 - Never commit passwords, API keys, or private credentials.
 - The old Discord bot repository is separate and must remain untouched.
 
 
-## 6. Review and apply a proposed script change
+## 6. Create a new script
+
+1. In the desktop window, select the project folder.
+2. In the **Create a new script** path field, enter a path relative to the project, such as `ServerScriptService/NewScript.server.lua`.
+3. The destination folder must already exist. BloxBot will not create folders automatically.
+4. Put the Luau source in the proposed-content editor.
+5. Click **Preview new script** and inspect the diff.
+6. Click **Create approved script** and confirm. BloxBot creates the file only if the path is still unused, then verifies its SHA-256 hash.
+
+New-script creation never overwrites an existing file. It does not execute or validate Luau syntax. If you need to remove a newly created file, do so manually in your project after checking it.
+
+## 7. Review and apply a proposed script change
 
 The desktop app now includes a guarded editing workflow for an **existing** .lua or .luau file:
 1. Scan the project and choose a listed script.
@@ -87,6 +98,6 @@ The desktop app now includes a guarded editing workflow for an **existing** .lua
 5. BloxBot saves the original file under `.bloxbot_backups` before replacing it.
 6. Use **Restore selected backup** to restore a previous version after confirming.
 
-Safety limits: this workflow does not execute Luau, never overwrites existing files during creation, requires an existing destination folder, and rejects paths outside the selected project and symbolic links, and limits each file to 1 MB. Backups are stored inside the selected project folder. After writing, BloxBot verifies the saved file hash. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
+Safety limits: BloxBot does not execute Luau, rejects paths outside the selected project and symbolic links, requires destination folders to exist for new scripts, never overwrites an existing file during creation, and limits each file to 1 MB. Backups are stored inside the selected project folder. After writing, BloxBot verifies the saved file hash. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
 
 See [the roadmap](docs/ROADMAP.md) for the next milestones.
