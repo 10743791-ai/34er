@@ -321,13 +321,36 @@ def restore_backup(root, backup_id, approved=False):
             raise ValueError("Current target is not valid UTF-8 text.") from None
 
     # Every restore is itself reversible: preserve the file being replaced.
+    # Compare the target again immediately before replacement so a concurrent
+    # edit (or a newly-created file) is not silently overwritten.
+    current_hash = _sha256(current_bytes) if current_bytes is not None else None
     undo_backup_file = None
     if current_bytes is not None:
         _, undo_backup_file = _store_backup(root, relative, current_bytes)
 
+    temporary = None
     replaced = False
     try:
-        _atomic_write(target, restore_bytes)
+        temporary = _write_temp(target, restore_bytes)
+        if current_hash is None:
+            if target.exists() or target.is_symlink():
+                raise ValueError(
+                    "A file appeared at the restore target. Nothing was overwritten; review it first."
+                )
+        else:
+            try:
+                latest_bytes = target.read_bytes()
+            except OSError:
+                raise ValueError(
+                    "The restore target changed or disappeared during restore. Review it first."
+                ) from None
+            if _sha256(latest_bytes) != current_hash:
+                raise ValueError(
+                    "The restore target changed during restore. Nothing was overwritten; review it first."
+                )
+
+        os.replace(temporary, target)
+        temporary = None
         replaced = True
         if _sha256(target.read_bytes()) != _sha256(restore_bytes):
             raise OSError("Restored content verification failed.")
@@ -341,5 +364,8 @@ def restore_backup(root, backup_id, approved=False):
                     f"The pre-restore copy is preserved at: {undo_backup_file}"
                 ) from rollback_error
         raise restore_error
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
     return relative
