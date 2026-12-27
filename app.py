@@ -90,6 +90,18 @@ def _state_snapshot():
         return dict(STATE)
 
 
+def expire_active_scan(now_monotonic=None):
+    """Release unfinished scan source after its short-lived session expires."""
+    global ACTIVE_SCAN
+    now = time.monotonic() if now_monotonic is None else now_monotonic
+    with SCAN_LOCK:
+        if (
+            ACTIVE_SCAN is not None
+            and now - ACTIVE_SCAN["created_monotonic"] > SCAN_SESSION_TIMEOUT_SECONDS
+        ):
+            ACTIVE_SCAN = None
+
+
 def studio_is_connected(now_monotonic=None):
     state = _state_snapshot()
     last = state["last_heartbeat_monotonic"]
@@ -213,6 +225,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
+            expire_active_scan()
             state = _state_snapshot()
             last_monotonic = state["last_heartbeat_monotonic"]
             age = None if last_monotonic is None else max(
@@ -236,6 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/studio/scan/latest":
+            expire_active_scan()
             with SCAN_LOCK:
                 snapshot = LATEST_SCAN
             if snapshot is None:
