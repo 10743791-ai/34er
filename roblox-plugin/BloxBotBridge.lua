@@ -13,6 +13,7 @@ button.ClickableWhenViewportHidden = true
 local URL = "http://127.0.0.1:8765/heartbeat"
 local running = false
 local connected = false
+local failureLogged = false
 local generation = 0
 local HEARTBEAT_SECONDS = 15
 local RETRY_START_SECONDS = 5
@@ -39,26 +40,31 @@ local function sendHeartbeat()
             print("[BloxBot] Connected to local companion.")
         end
         connected = true
+        failureLogged = false
         return true
     end
 
-    if connected then
-        warn("[BloxBot] Connection lost. Retrying automatically...")
-    elseif not running then
+    if not running then
         return false
     end
-    connected = false
-    if not ok then
-        warn("[BloxBot] Cannot reach local companion. Check that app.py is running and localhost permission is allowed.")
-    elseif response then
-        warn("[BloxBot] Local companion returned HTTP " .. tostring(response.StatusCode) .. ". Retrying...")
+    if connected then
+        warn("[BloxBot] Connection lost. Retrying automatically...")
+    elseif not failureLogged then
+        if not ok then
+            warn("[BloxBot] Cannot reach local companion. Check that app.py is running and localhost permission is allowed.")
+        elseif response then
+            warn("[BloxBot] Local companion returned HTTP " .. tostring(response.StatusCode) .. ". Retrying...")
+        end
     end
+    connected = false
+    failureLogged = true
     return false
 end
 
 local function stop()
     running = false
     connected = false
+    failureLogged = false
     generation += 1
     button:SetActive(false)
     print("[BloxBot] Disconnected.")
