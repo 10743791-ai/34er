@@ -3,6 +3,7 @@
 Only finding metadata is exported. Script source, hashes, tokens, and place
 metadata are deliberately not copied into the SARIF document.
 """
+import hashlib
 from urllib.parse import quote
 
 
@@ -52,6 +53,12 @@ def _positive_line(value):
     return value
 
 
+def _finding_fingerprint(rule_id, path, line, message):
+    """Create a stable deduplication key without including source code."""
+    identity = "\0".join((rule_id, path.replace("\\", "/"), str(line), message))
+    return hashlib.sha256(identity.encode("utf-8")).hexdigest()
+
+
 def prepare_sarif_export(report):
     """Convert a completed Studio scan to SARIF without copying private fields."""
     if not isinstance(report, dict) or report.get("ok") is not True:
@@ -74,7 +81,8 @@ def prepare_sarif_export(report):
             raise ValueError("Script findings must be a list.")
 
         # Studio paths are Explorer paths, not necessarily disk file paths.
-        artifact_uri = quote(path.replace("\\", "/"), safe="/:@-._~")
+        normalized_path = path.replace("\\", "/")
+        artifact_uri = quote(normalized_path, safe="/:@-._~")
         class_name = script.get("class_name")
         for finding in findings:
             if not isinstance(finding, dict):
@@ -113,15 +121,21 @@ def prepare_sarif_export(report):
             if not isinstance(message, str) or not message.strip():
                 message = details[2]
 
+            line = _positive_line(finding.get("line"))
             physical_location = {
                 "artifactLocation": {"uri": artifact_uri},
-                "region": {"startLine": _positive_line(finding.get("line"))},
+                "region": {"startLine": line},
             }
             result = {
                 "ruleId": rule_id,
                 "level": level,
                 "message": {"text": message},
                 "locations": [{"physicalLocation": physical_location}],
+                "partialFingerprints": {
+                    "primaryLocationLineHash": _finding_fingerprint(
+                        rule_id, normalized_path, line, message
+                    )
+                },
                 "properties": {"bloxbotHeuristic": True},
             }
             if isinstance(class_name, str) and class_name:
