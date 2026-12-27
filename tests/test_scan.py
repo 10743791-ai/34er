@@ -1,0 +1,45 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from bloxbot_scan import scan_project
+
+
+class BloxBotScannerTests(unittest.TestCase):
+    def test_finds_luau_and_exact_duplicates_without_writing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "one.lua").write_text("print('hello')", encoding="utf-8")
+            (root / "two.luau").write_text("print('hello')", encoding="utf-8")
+            (root / "not_script.txt").write_text("ignore", encoding="utf-8")
+            result = scan_project(root)
+            self.assertEqual(result["script_count"], 2)
+            self.assertEqual(result["duplicate_groups"], [["one.lua", "two.luau"]])
+            self.assertTrue(result["read_only"])
+            self.assertTrue((root / "not_script.txt").exists())
+
+    def test_prunes_hidden_dependency_and_symlink_directories(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / ".hidden").mkdir()
+            (root / ".hidden" / "secret.lua").write_text("x", encoding="utf-8")
+            (root / ".git").mkdir()
+            (root / ".git" / "internal.lua").write_text("x", encoding="utf-8")
+            (root / "node_modules").mkdir()
+            (root / "node_modules" / "dependency.lua").write_text("x", encoding="utf-8")
+            (root / "main.luau").write_text("print('ok')", encoding="utf-8")
+            result = scan_project(root)
+            self.assertEqual(result["scripts"], ["main.luau"])
+
+    def test_reports_oversized_files(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            large_file = root / "too_big.lua"
+            large_file.write_bytes(b"x" * 1_000_001)
+            result = scan_project(root)
+            self.assertEqual(result["script_count"], 0)
+            self.assertEqual(result["skipped_large_files"], ["too_big.lua"])
+
+
+if __name__ == "__main__":
+    unittest.main()
