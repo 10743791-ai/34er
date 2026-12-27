@@ -7,7 +7,8 @@ not proof of a defect or Luau syntax validation.
 import argparse
 import hashlib
 import os
-from collections import Counter
+from copy import deepcopy
+from collections import Counter, OrderedDict
 from pathlib import Path
 
 from bloxbot_analysis import analyze_source
@@ -16,6 +17,7 @@ EXTENSIONS = {".lua", ".luau"}
 SKIP_DIRS = {".git", ".svn", "node_modules", "__pycache__"}
 MAX_FILE_BYTES = 1_000_000
 MAX_CLI_FINDINGS = 50
+MAX_ANALYSIS_CACHE_ENTRIES = 128
 
 
 def scan_project(root):
@@ -28,6 +30,7 @@ def scan_project(root):
     unreadable = []
     hashes = {}
     analysis = []
+    cached_analysis = OrderedDict()
     finding_counts = Counter()
     omitted_findings = 0
 
@@ -62,7 +65,15 @@ def scan_project(root):
                 source = raw.decode("utf-8")
                 digest = hashlib.sha256(raw).hexdigest()
                 name = relative.as_posix()
-                report = analyze_source(name, "Script file", source)
+                if digest in cached_analysis:
+                    report = deepcopy(cached_analysis[digest])
+                    cached_analysis.move_to_end(digest)
+                    report["path"] = name
+                else:
+                    report = analyze_source(name, "Script file", source)
+                    cached_analysis[digest] = deepcopy(report)
+                    if len(cached_analysis) > MAX_ANALYSIS_CACHE_ENTRIES:
+                        cached_analysis.popitem(last=False)
                 # Keep the digest calculated from the exact bytes read from disk.
                 report["sha256"] = digest
 

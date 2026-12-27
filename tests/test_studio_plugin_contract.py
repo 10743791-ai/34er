@@ -40,6 +40,14 @@ class StudioPluginSafetyContractTests(unittest.TestCase):
         )
         self.assertIn("cancelScan(scanId, token)", self.source)
 
+    def test_plugin_keeps_scan_read_only_and_avoids_item_copying(self):
+        self.assertIn("local ScriptEditorService", self.source)
+        self.assertNotIn("SetEditorSource", self.source)
+        self.assertNotIn("instance:Destroy()", self.source)
+        self.assertNotIn("script.Source =", self.source)
+        self.assertIn("table.insert(chunkItems, item)", self.source)
+        self.assertIn("table.remove(chunkItems)", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

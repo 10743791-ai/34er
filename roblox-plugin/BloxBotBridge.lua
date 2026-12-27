@@ -345,22 +345,19 @@ local function runReadOnlyScan()
         end
 
         local function addItem(item)
-            local candidate = {}
-            for index, existing in ipairs(chunkItems) do
-                candidate[index] = existing
-            end
-            table.insert(candidate, item)
-            if #candidate > MAX_CHUNK_ITEMS or #encodeChunk(candidate) > MAX_CHUNK_BODY_BYTES then
+            table.insert(chunkItems, item)
+            if #chunkItems > MAX_CHUNK_ITEMS or #encodeChunk(chunkItems) > MAX_CHUNK_BODY_BYTES then
+                table.remove(chunkItems)
                 if #chunkItems == 0 then
                     error("One Explorer item is too large for the safe upload limit.")
                 end
                 sendChunk()
-                candidate = { item }
-                if #encodeChunk(candidate) > MAX_CHUNK_BODY_BYTES then
+                table.insert(chunkItems, item)
+                if #encodeChunk(chunkItems) > MAX_CHUNK_BODY_BYTES then
+                    table.remove(chunkItems)
                     error("One Explorer item is too large for the safe upload limit.")
                 end
             end
-            chunkItems = candidate
         end
 
         for index, instance in ipairs(descendants) do

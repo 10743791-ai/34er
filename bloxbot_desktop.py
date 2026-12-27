@@ -19,14 +19,15 @@ from bloxbot_scan import scan_project
 from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
 from bloxbot_report import prepare_report_export
 from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
+from bloxbot_ui_format import format_project_scan
 
 
 class BloxBotWindow:
     def __init__(self, root):
         self.root = root
         self.root.title("BloxBot — Roblox Studio Assistant")
-        self.root.geometry("900x820")
-        self.root.minsize(650, 600)
+        self.root.geometry("980x820")
+        self.root.minsize(760, 620)
         self.folder = tk.StringVar()
         self.status = tk.StringVar(value="Choose a Roblox project folder to begin.")
         self.selected_script = tk.StringVar()
@@ -53,25 +54,60 @@ class BloxBotWindow:
         self._connection_check_running = False
         self._connection_timer_id = None
         self._closing = False
+        self._configure_style()
         self._build()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self._schedule_connection_check(500)
 
+    def _configure_style(self):
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        self.root.configure(background="#f4f6f8")
+        style.configure(".", background="#f4f6f8", foreground="#1f2933",
+                        font=("Segoe UI", 9))
+        style.configure("Title.TLabel", background="#f4f6f8",
+                        foreground="#172033", font=("Segoe UI", 20, "bold"))
+        style.configure("Subtitle.TLabel", background="#f4f6f8",
+                        foreground="#64748b", font=("Segoe UI", 9))
+        style.configure("Section.TLabel", background="#f4f6f8",
+                        foreground="#334155", font=("Segoe UI", 10, "bold"))
+        style.configure("Card.TFrame", background="#ffffff",
+                        borderwidth=1, relief="solid")
+        style.configure("Status.TLabel", background="#e8eef7",
+                        foreground="#334155", padding=(10, 7),
+                        font=("Segoe UI", 9))
+        style.configure("TButton", padding=(9, 5))
+        style.configure("Primary.TButton", padding=(10, 6),
+                        font=("Segoe UI", 9, "bold"))
+
     def _build(self):
         outer = ttk.Frame(self.root, padding=14)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="BloxBot", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="Project inspection • Reviewed changes • Backups before writing",
-                  foreground="#555555").pack(anchor="w", pady=(0, 14))
+        header = ttk.Frame(outer)
+        header.pack(fill="x", pady=(0, 12))
+        ttk.Label(header, text="BloxBot", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            header,
+            text="Project inspection • Reviewed changes • Backups before writing",
+            style="Subtitle.TLabel",
+        ).pack(anchor="w")
 
-        choose = ttk.Frame(outer)
+        choose = ttk.Frame(outer, style="Card.TFrame", padding=10)
         choose.pack(fill="x")
+        ttk.Label(choose, text="Local project", style="Section.TLabel").pack(
+            anchor="w", pady=(0, 6)
+        )
         ttk.Entry(choose, textvariable=self.folder).pack(side="left", fill="x", expand=True)
         ttk.Button(choose, text="Choose folder…", command=self.choose_folder).pack(side="left", padx=(8, 0))
-        self.project_scan_button = ttk.Button(choose, text="Scan project", command=self.scan)
+        self.project_scan_button = ttk.Button(
+            choose, text="Scan project", command=self.scan, style="Primary.TButton"
+        )
         self.project_scan_button.pack(side="left", padx=(8, 0))
-        connection_row = ttk.Frame(outer)
-        connection_row.pack(fill="x", pady=(0, 4))
+        connection_row = ttk.Frame(outer, style="Card.TFrame", padding=8)
+        connection_row.pack(fill="x", pady=(8, 4))
         ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
         self.sarif_export_button = ttk.Button(
             connection_row, text="Export SARIF", command=self.export_studio_sarif
@@ -91,7 +127,12 @@ class BloxBotWindow:
             state="disabled",
         )
         self.project_sarif_export_button.pack(side="right")
-        ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=8)
+        status_card = ttk.Frame(outer, style="Card.TFrame", padding=(2, 2))
+        status_card.pack(fill="x", pady=(4, 8))
+        ttk.Label(status_card, textvariable=self.status, style="Status.TLabel").pack(
+            fill="x"
+        )
+        self.scan_progress = ttk.Progressbar(status_card, mode="indeterminate")
 
         output_frame = ttk.Frame(outer)
         output_frame.pack(fill="both", expand=True)
@@ -608,6 +649,8 @@ class BloxBotWindow:
         self._project_scan_running = True
         self.project_scan_button.configure(state="disabled")
         self.status.set("Scanning scripts and preparing static review…")
+        self.scan_progress.pack(fill="x", padx=10, pady=(0, 8))
+        self.scan_progress.start(10)
         threading.Thread(
             target=self._run_project_scan,
             args=(root,),
@@ -635,6 +678,8 @@ class BloxBotWindow:
 
         self._project_scan_running = False
         self.project_scan_button.configure(state="normal")
+        self.scan_progress.stop()
+        self.scan_progress.pack_forget()
         if status == "error":
             messagebox.showerror("Could not scan folder", result)
             self.status.set("Scan failed.")
@@ -644,52 +689,7 @@ class BloxBotWindow:
     def _display_project_scan(self, result):
         self._last_project_scan = result
         self.project_sarif_export_button.configure(state="normal")
-        finding_counts = result.get("finding_counts", {})
-        lines = [
-            "PROJECT SCAN",
-            "=" * 50,
-            f"Folder: {result['root']}",
-            f"Luau scripts found: {result['script_count']}",
-            f"Review warnings: {finding_counts.get('warning', 0)}",
-            f"Informational hints: {finding_counts.get('info', 0)}",
-            "",
-            "SCRIPTS",
-            "-" * 50,
-        ]
-        lines.extend(f"  • {name}" for name in result["scripts"] or ["No .lua or .luau files found."])
-
-        review_items = [
-            (report["path"], finding)
-            for report in result.get("analysis", [])
-            for finding in report.get("findings", [])
-        ]
-        lines.extend(["", "STATIC REVIEW HINTS", "-" * 50])
-        if not review_items:
-            lines.append("No automated review hints found.")
-        for path, finding in review_items[:100]:
-            lines.append(
-                f"  [{finding.get('severity', 'info').upper()}] "
-                f"{path}:{finding.get('line', '?')} — {finding.get('message', 'Review this script.')}"
-            )
-        omitted = max(0, len(review_items) - 100) + result.get("truncated_finding_count", 0)
-        if omitted:
-            lines.append(f"  {omitted} additional hint(s) not displayed.")
-
-        lines.extend(["", "EXACT DUPLICATES", "-" * 50])
-        for group in result["duplicate_groups"] or [["None found."]]:
-            lines.append("  • " + "  =  ".join(group))
-        if result["skipped_large_files"]:
-            lines.extend(["", "SKIPPED LARGE FILES", "-" * 50])
-            lines.extend(f"  • {name}" for name in result["skipped_large_files"])
-        if result["unreadable_files"]:
-            lines.extend(["", "UNREADABLE FILES", "-" * 50])
-            lines.extend(f"  • {name}" for name in result["unreadable_files"])
-        lines.extend([
-            "",
-            "Heuristic findings are review hints, not proof of defects or syntax errors.",
-            "Scanning is read-only; BloxBot did not execute or change project files.",
-        ])
-        self._write(self.output, "\n".join(lines))
+        self._write(self.output, format_project_scan(result))
         self.script_box["values"] = result["scripts"]
         self.status.set(f"Scan complete: {result['script_count']} script(s) found.")
         self.refresh_backups()

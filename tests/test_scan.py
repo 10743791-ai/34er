@@ -1,8 +1,10 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from bloxbot_scan import scan_project
+from bloxbot_scan import analyze_source
 
 
 class BloxBotScannerTests(unittest.TestCase):
@@ -67,6 +69,33 @@ class BloxBotScannerTests(unittest.TestCase):
             result = scan_project(root)
             self.assertEqual(result["script_count"], 0)
             self.assertEqual(result["skipped_large_files"], ["too_big.lua"])
+
+    def test_duplicate_files_reuse_cached_analysis(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "one.lua").write_text("wait(1)\n", encoding="utf-8")
+            (root / "two.lua").write_text("wait(1)\n", encoding="utf-8")
+            with patch("bloxbot_scan.analyze_source", wraps=analyze_source) as mocked:
+                result = scan_project(root)
+            self.assertEqual(mocked.call_count, 1)
+            self.assertEqual(
+                {report["path"] for report in result["analysis"]},
+                {"one.lua", "two.lua"},
+            )
+
+    def test_cached_duplicate_report_paths_are_independent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "one.lua").write_text("wait(1)\n", encoding="utf-8")
+            (root / "two.lua").write_text("wait(1)\n", encoding="utf-8")
+            result = scan_project(root)
+            reports = {report["path"]: report for report in result["analysis"]}
+            original_message = reports["two.lua"]["findings"][0]["message"]
+            reports["one.lua"]["findings"][0]["message"] = "mutated"
+            self.assertEqual(
+                reports["two.lua"]["findings"][0]["message"],
+                original_message,
+            )
 
 
 if __name__ == "__main__":

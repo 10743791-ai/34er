@@ -5,9 +5,11 @@ Findings are review hints, not proof of a bug.
 """
 import hashlib
 import re
-from collections import Counter
+from copy import deepcopy
+from collections import Counter, OrderedDict
 
 MAX_FINDINGS_PER_SCRIPT = 20
+MAX_ANALYSIS_CACHE_ENTRIES = 128
 LONG_BRACKET_OPEN = re.compile(r"\[(=*)\[")
 
 
@@ -155,12 +157,21 @@ def analyze_source(path, class_name, source):
                 "message": "Contains a TODO/FIXME/HACK marker that may need attention.",
             })
 
-    loop_match = re.search(r"\bwhile\s+true\s+do\b", code_only)
-    if loop_match:
+    for loop_match in re.finditer(r"\bwhile\s+true\s+do\b", code_only):
         loop_line_index = code_only.count("\n", 0, loop_match.start())
+        if loop_line_index >= len(code_lines):
+            continue
         loop_line = code_lines[loop_line_index]
         loop_indent = len(loop_line) - len(loop_line.lstrip(" \t"))
         body_lines = []
+
+        inline_text = code_only[loop_match.end():].split("\n", 1)[0]
+        inline_end = re.search(r"\bend\b", inline_text)
+        if inline_end:
+            inline_text = inline_text[:inline_end.start()]
+        if inline_text.strip():
+            body_lines.append(inline_text)
+
         for body_line in code_lines[loop_line_index + 1:]:
             end_match = re.match(r"^([ \t]*)end\b", body_line)
             if end_match:
@@ -198,6 +209,7 @@ def analyze_scripts(records):
     reports = []
     skipped = []
     hashes = {}
+    cached_reports = OrderedDict()
 
     for record in records:
         path = record["path"]
@@ -211,7 +223,17 @@ def analyze_scripts(records):
             })
             continue
 
-        report = analyze_source(path, class_name, source)
+        digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        if digest in cached_reports:
+            report = deepcopy(cached_reports[digest])
+            cached_reports.move_to_end(digest)
+            report["path"] = path
+            report["class_name"] = class_name
+        else:
+            report = analyze_source(path, class_name, source)
+            cached_reports[digest] = deepcopy(report)
+            if len(cached_reports) > MAX_ANALYSIS_CACHE_ENTRIES:
+                cached_reports.popitem(last=False)
         reports.append(report)
         hashes.setdefault(report["sha256"], []).append(path)
 
