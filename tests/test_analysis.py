@@ -20,6 +20,57 @@ class BloxBotAnalysisTests(unittest.TestCase):
         self.assertEqual(result["line_count"], 5)
         self.assertEqual(len(result["sha256"]), 64)
 
+    def test_ignores_code_patterns_inside_comments_and_strings(self):
+        source = (
+            "-- loadstring(fake()) wait(1) while true do\\n"
+            "local example = \"loadstring(fake()) wait(2)\"\\n"
+            "local longExample = [=[while true do wait() end]=]\\n"
+            "--[==[ spawn(function() wait() end)\\n"
+            "while true do\\n"
+            "]==]\\n"
+            "print(\"safe\")\\n"
+        )
+        result = analyze_source("A", "Script", source)
+        codes = {finding["code"] for finding in result["findings"]}
+        self.assertFalse(codes & {
+            "dynamic-code", "legacy-wait", "legacy-spawn",
+            "possible-busy-loop",
+        })
+
+    def test_todo_markers_are_detected_in_comments_not_strings(self):
+        source = (
+            'local note = "TODO: this is example text"\\n'
+            "-- FIXME: follow up\\n"
+            "print(\"HACK is just a string\")\\n"
+        )
+        result = analyze_source("A", "Script", source)
+        todos = [f for f in result["findings"] if f["code"] == "todo-marker"]
+        self.assertEqual(len(todos), 1)
+        self.assertEqual(todos[0]["line"], 2)
+
+    def test_long_comments_do_not_hide_real_code_or_shift_line_numbers(self):
+        source = (
+            "--[==[\\n"
+            "while true do\\n"
+            "    loadstring(fake())\\n"
+            "]==]\\n"
+            "while true do\\n"
+            "    print('real code')\\n"
+            "end\\n"
+        )
+        result = analyze_source("A", "Script", source)
+        by_code = {f["code"]: f for f in result["findings"]}
+        self.assertIn("possible-busy-loop", by_code)
+        self.assertEqual(by_code["possible-busy-loop"]["line"], 5)
+        self.assertNotIn("dynamic-code", by_code)
+
+    def test_escaped_quotes_do_not_end_a_string_early(self):
+        source = 'local example = "escaped \\" loadstring(fake()) wait(1)"\\n'
+        result = analyze_source("A", "Script", source)
+        codes = {finding["code"] for finding in result["findings"]}
+        self.assertNotIn("dynamic-code", codes)
+        self.assertNotIn("legacy-wait", codes)
+
     def test_does_not_flag_loop_with_obvious_yield(self):
         result = analyze_source(
             "ServerScriptService.Main", "Script",
