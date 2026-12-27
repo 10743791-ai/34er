@@ -98,7 +98,10 @@ class Handler(BaseHTTPRequestHandler):
         now = datetime.now(timezone.utc).isoformat()
         with STATE_LOCK:
             STATE["last_heartbeat"] = now
-            STATE["studio_version"] = version\n            STATE["place_id"] = place_id\n            STATE["game_id"] = game_id\n            STATE["place_version"] = place_version
+            STATE["studio_version"] = version
+            STATE["place_id"] = place_id
+            STATE["game_id"] = game_id
+            STATE["place_version"] = place_version
         self._send(200, {"ok": True, "app": "BloxBot", "received_at": now})
 
     def do_OPTIONS(self):
