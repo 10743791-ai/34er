@@ -222,7 +222,7 @@ class BloxBotWindow:
             if current_hash != self.reviewed_new_sha256:
                 raise ValueError("The proposed code changed after review. Preview it again.")
             if not messagebox.askyesno("Confirm new script",
-                    f"Create this new file?\\n{relative}\\n\\nBloxBot will not overwrite an existing file. Continue?"):
+                    f"Create this new file?\n{relative}\n\nBloxBot will not overwrite an existing file. Continue?"):
                 self.status.set("Creation cancelled. No file was created.")
                 return
             result = create_script(self._root(), relative, proposed, approved=True,
@@ -230,7 +230,7 @@ class BloxBotWindow:
             self.reviewed_new_path = None
             self.reviewed_new_sha256 = None
             self.status.set(f"Created {result['target']} and verified its SHA-256.")
-            messagebox.showinfo("Script created", f"Created and verified:\\n{result['target']}")
+            messagebox.showinfo("Script created", f"Created and verified:\n{result['target']}")
             self.scan()
         except (OSError, ValueError, PermissionError) as exc:
             self.reviewed_new_path = None
