@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 
 from bloxbot_scan import scan_project
-from bloxbot_changes import apply_proposal, list_backups, make_diff, restore_backup
+from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
 
 
 class BloxBotWindow:
@@ -51,7 +51,17 @@ class BloxBotWindow:
         self.script_box.pack(side="left", fill="x", expand=True)
         ttk.Button(script_row, text="Load script", command=self.load_script).pack(side="left", padx=6)
 
-        ttk.Label(outer, text="2. Proposed content (edit this copy; original stays untouched until approval)").pack(anchor="w")
+        ttk.Label(outer, text="2. Create a new script (destination folder must already exist)").pack(anchor="w")
+        new_row = ttk.Frame(outer)
+        new_row.pack(fill="x", pady=4)
+        ttk.Entry(new_row, textvariable=self.new_script_path).pack(side="left", fill="x", expand=True)
+        ttk.Label(new_row, text="Example: ServerScriptService/NewScript.server.lua").pack(side="left", padx=6)
+        new_actions = ttk.Frame(outer)
+        new_actions.pack(fill="x", pady=2)
+        ttk.Button(new_actions, text="Preview new script", command=self.preview_new).pack(side="left")
+        ttk.Button(new_actions, text="Create approved script", command=self.create_new).pack(side="left", padx=6)
+
+        ttk.Label(outer, text="3. Proposed content (no file changes until approval)").pack(anchor="w")
         self.proposal = tk.Text(outer, wrap="none", height=9, font=("Consolas", 9), padx=8, pady=8)
         self.proposal.pack(fill="both", expand=True, pady=4)
 
@@ -61,7 +71,7 @@ class BloxBotWindow:
         ttk.Button(action_row, text="Apply approved change", command=self.apply_change).pack(side="left", padx=6)
         ttk.Button(action_row, text="Refresh backups", command=self.refresh_backups).pack(side="left")
 
-        ttk.Label(outer, text="3. Diff preview").pack(anchor="w")
+        ttk.Label(outer, text="4. Diff preview").pack(anchor="w")
         self.diff_output = tk.Text(outer, wrap="none", height=8, state="disabled",
                                    font=("Consolas", 9), padx=8, pady=8)
         self.diff_output.pack(fill="both", expand=True, pady=4)
@@ -186,6 +196,46 @@ class BloxBotWindow:
         except (OSError, ValueError, PermissionError) as exc:
             self.reviewed_sha256 = None
             messagebox.showerror("Change not applied", str(exc))
+
+
+    def preview_new(self):
+        try:
+            result = preview_new_script(self._root(), self.new_script_path.get().strip(),
+                                        self.proposal.get("1.0", "end-1c"))
+            self.reviewed_new_path = result["target"]
+            self.reviewed_new_sha256 = hashlib.sha256(
+                self.proposal.get("1.0", "end-1c").encode("utf-8")).hexdigest()
+            self._write(self.diff_output, result["diff"])
+            self.status.set("New-script diff ready. Review it before creating the file.")
+        except (OSError, ValueError) as exc:
+            self.reviewed_new_path = None
+            self.reviewed_new_sha256 = None
+            messagebox.showerror("Cannot preview new script", str(exc))
+
+    def create_new(self):
+        try:
+            relative = self.new_script_path.get().strip().replace("\\", "/")
+            proposed = self.proposal.get("1.0", "end-1c")
+            if not self.reviewed_new_path or self.reviewed_new_path != relative:
+                raise ValueError("Preview this exact new-script path before creating it.")
+            current_hash = hashlib.sha256(proposed.encode("utf-8")).hexdigest()
+            if current_hash != self.reviewed_new_sha256:
+                raise ValueError("The proposed code changed after review. Preview it again.")
+            if not messagebox.askyesno("Confirm new script",
+                    f"Create this new file?\\n{relative}\\n\\nBloxBot will not overwrite an existing file. Continue?"):
+                self.status.set("Creation cancelled. No file was created.")
+                return
+            result = create_script(self._root(), relative, proposed, approved=True,
+                                   expected_proposed_sha256=self.reviewed_new_sha256)
+            self.reviewed_new_path = None
+            self.reviewed_new_sha256 = None
+            self.status.set(f"Created {result['target']} and verified its SHA-256.")
+            messagebox.showinfo("Script created", f"Created and verified:\\n{result['target']}")
+            self.scan()
+        except (OSError, ValueError, PermissionError) as exc:
+            self.reviewed_new_path = None
+            self.reviewed_new_sha256 = None
+            messagebox.showerror("Script not created", str(exc))
 
     def refresh_backups(self):
         try:
