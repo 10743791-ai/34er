@@ -18,7 +18,7 @@ from urllib.error import HTTPError
 from bloxbot_scan import scan_project
 from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
 from bloxbot_report import prepare_report_export
-from bloxbot_sarif import prepare_sarif_export
+from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
 
 
 class BloxBotWindow:
@@ -44,9 +44,12 @@ class BloxBotWindow:
         self._export_results = queue.Queue()
         self._sarif_export_results = queue.Queue()
         self._project_scan_results = queue.Queue()
+        self._project_sarif_export_results = queue.Queue()
+        self._last_project_scan = None
         self._studio_scan_fetch_running = False
         self._export_running = False
         self._project_scan_running = False
+        self._project_sarif_export_running = False
         self._connection_check_running = False
         self._connection_timer_id = None
         self._closing = False
@@ -80,6 +83,14 @@ class BloxBotWindow:
         self.export_button.pack(side="right", padx=(6, 0))
         ttk.Button(connection_row, text="Load Studio scan", command=self.load_studio_scan).pack(side="right", padx=(6, 0))
         ttk.Button(connection_row, text="Refresh connection", command=self.refresh_connection).pack(side="right")
+        project_export_row = ttk.Frame(outer)
+        project_export_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(project_export_row, text="Latest local project scan:").pack(side="left")
+        self.project_sarif_export_button = ttk.Button(
+            project_export_row, text="Export project SARIF", command=self.export_project_sarif,
+            state="disabled",
+        )
+        self.project_sarif_export_button.pack(side="right")
         ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=8)
 
         output_frame = ttk.Frame(outer)
@@ -559,6 +570,8 @@ class BloxBotWindow:
         selected = filedialog.askdirectory(title="Select your Roblox project folder")
         if selected:
             self.folder.set(selected)
+            self._last_project_scan = None
+            self.project_sarif_export_button.configure(state="disabled")
             self.reviewed_sha256 = None
             self.reviewed_proposal_sha256 = None
             self.reviewed_script_path = None
@@ -629,6 +642,8 @@ class BloxBotWindow:
         self._display_project_scan(result)
 
     def _display_project_scan(self, result):
+        self._last_project_scan = result
+        self.project_sarif_export_button.configure(state="normal")
         finding_counts = result.get("finding_counts", {})
         lines = [
             "PROJECT SCAN",
@@ -678,6 +693,92 @@ class BloxBotWindow:
         self.script_box["values"] = result["scripts"]
         self.status.set(f"Scan complete: {result['script_count']} script(s) found.")
         self.refresh_backups()
+
+
+    def export_project_sarif(self):
+        """Export the most recent local folder scan without exposing absolute paths."""
+        if self._closing or self._project_sarif_export_running:
+            return
+        if not isinstance(self._last_project_scan, dict):
+            messagebox.showerror("Project SARIF export", "Scan a local project folder first.")
+            return
+
+        destination = filedialog.asksaveasfilename(
+            title="Export local project SARIF findings",
+            defaultextension=".sarif",
+            filetypes=(("SARIF report", "*.sarif"), ("JSON report", "*.json"), ("All files", "*.*")),
+            initialfile="bloxbot-project-findings.sarif",
+            confirmoverwrite=True,
+        )
+        if not destination:
+            return
+
+        # Snapshot the completed result so a later scan cannot change this export.
+        scan_snapshot = self._last_project_scan
+        self._project_sarif_export_running = True
+        self.project_sarif_export_button.configure(state="disabled")
+        self.status.set("Exporting local project findings. Absolute folder path and source code are excluded…")
+        threading.Thread(
+            target=self._write_project_sarif_export,
+            args=(scan_snapshot, destination),
+            daemon=True,
+        ).start()
+        self.root.after(100, self._poll_project_sarif_export_result)
+
+    def _write_project_sarif_export(self, scan_result, destination):
+        temporary_path = None
+        try:
+            sarif = prepare_project_sarif_export(scan_result)
+            target = Path(destination).expanduser().resolve()
+            if not target.parent.is_dir():
+                raise ValueError("The selected destination folder does not exist.")
+
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                newline="\\n",
+                prefix=f".{target.name}.",
+                suffix=".tmp",
+                dir=str(target.parent),
+                delete=False,
+            ) as temporary:
+                temporary_path = temporary.name
+                json.dump(sarif, temporary, ensure_ascii=False, indent=2)
+                temporary.write("\\n")
+                temporary.flush()
+                os.fsync(temporary.fileno())
+
+            os.replace(temporary_path, target)
+            temporary_path = None
+            self._project_sarif_export_results.put(("success", str(target)))
+        except (OSError, ValueError, TypeError) as exc:
+            self._project_sarif_export_results.put(("error", f"Project SARIF export failed: {exc}"))
+        finally:
+            if temporary_path:
+                try:
+                    os.unlink(temporary_path)
+                except OSError:
+                    pass
+
+    def _poll_project_sarif_export_result(self):
+        if self._closing:
+            return
+        try:
+            status, result = self._project_sarif_export_results.get_nowait()
+        except queue.Empty:
+            self.root.after(100, self._poll_project_sarif_export_result)
+            return
+
+        self._project_sarif_export_running = False
+        self.project_sarif_export_button.configure(
+            state="normal" if self._last_project_scan is not None else "disabled"
+        )
+        if status == "success":
+            self.status.set("Local project SARIF exported. It contains review hints, not source code.")
+            messagebox.showinfo("Project SARIF exported", f"Saved report to:\\n{result}")
+        else:
+            self.status.set("Project SARIF export failed.")
+            messagebox.showerror("Project SARIF export", result)
 
     def load_script(self):
         try:
