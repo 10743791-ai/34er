@@ -55,7 +55,16 @@ class BloxBotWindow:
         new_row = ttk.Frame(outer)
         new_row.pack(fill="x", pady=4)
         ttk.Entry(new_row, textvariable=self.new_script_path).pack(side="left", fill="x", expand=True)
-        ttk.Label(new_row, text="Example: ServerScriptService/NewScript.server.lua").pack(side="left", padx=6)
+        ttk.Label(new_row, text="Relative path, e.g. ServerScriptService/New.server.lua").pack(side="left", padx=6)
+        template_row = ttk.Frame(outer)
+        template_row.pack(fill="x", pady=2)
+        ttk.Label(template_row, text="Starter template:").pack(side="left")
+        self.template_box = ttk.Combobox(
+            template_row, textvariable=self.script_template, state="readonly",
+            values=("Server Script", "LocalScript", "ModuleScript"), width=18
+        )
+        self.template_box.pack(side="left", padx=6)
+        ttk.Button(template_row, text="Insert template", command=self.insert_template).pack(side="left")
         new_actions = ttk.Frame(outer)
         new_actions.pack(fill="x", pady=2)
         ttk.Button(new_actions, text="Preview new script", command=self.preview_new).pack(side="left")
@@ -197,6 +206,38 @@ class BloxBotWindow:
             self.reviewed_sha256 = None
             messagebox.showerror("Change not applied", str(exc))
 
+
+
+    def insert_template(self):
+        templates = {
+            "Server Script": (
+                "ServerScriptService/NewServer.server.lua",
+                "-- Server-side script\\nlocal Players = game:GetService(\"Players\")\\n\\n"
+                "Players.PlayerAdded:Connect(function(player)\\n"
+                "    print(player.Name .. \" joined the game\")\\n"
+                "end)\\n"
+            ),
+            "LocalScript": (
+                "StarterPlayer/StarterPlayerScripts/NewClient.client.lua",
+                "-- Client-side LocalScript\\nlocal Players = game:GetService(\"Players\")\\n"
+                "local player = Players.LocalPlayer\\n\\n"
+                "print(\"Client ready for\", player.Name)\\n"
+            ),
+            "ModuleScript": (
+                "ReplicatedStorage/Modules/NewModule.lua",
+                "-- Reusable ModuleScript\\nlocal NewModule = {}\\n\\n"
+                "function NewModule.hello()\\n"
+                "    print(\"Hello from NewModule\")\\n"
+                "end\\n\\nreturn NewModule\\n"
+            ),
+        }
+        path, source = templates[self.script_template.get()]
+        self.new_script_path.set(path)
+        self.proposal.delete("1.0", "end")
+        self.proposal.insert("1.0", source)
+        self.reviewed_new_path = None
+        self.reviewed_new_sha256 = None
+        self.status.set(f"{self.script_template.get()} template inserted. Check the path and code before previewing.")
 
     def preview_new(self):
         try:
