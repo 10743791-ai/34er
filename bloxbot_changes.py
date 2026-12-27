@@ -1,0 +1,127 @@
+"""Safe, approval-gated edits for Luau project files.
+
+This module never executes Luau. Writes require an explicit approved=True flag.
+"""
+import difflib
+import os
+import shutil
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+ALLOWED_EXTENSIONS = {".lua", ".luau"}
+MAX_FILE_BYTES = 1_000_000
+BACKUP_DIR = ".bloxbot_backups"
+
+
+def _project_root(root):
+    root = Path(root).expanduser().resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Project path must be a folder.")
+    return root
+
+
+def _safe_target(root, relative_path):
+    candidate_text = str(relative_path).replace("\\\\", "/")
+    candidate = Path(candidate_text)
+    if candidate.is_absolute() or not candidate_text or any(part in {"", ".", ".."} for part in candidate.parts):
+        raise ValueError("Choose a relative file path inside the project.")
+    if candidate.suffix.lower() not in ALLOWED_EXTENSIONS:
+        raise ValueError("Only .lua and .luau files can be changed.")
+    target = (root / candidate).resolve(strict=False)
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise ValueError("The target must stay inside the selected project.") from None
+    current = root
+    for part in candidate.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links are not allowed as edit targets.")
+    return target, candidate.as_posix()
+
+
+def make_diff(relative_path, original, proposed):
+    return "".join(difflib.unified_diff(
+        original.splitlines(keepends=True),
+        proposed.splitlines(keepends=True),
+        fromfile=f"a/{relative_path}",
+        tofile=f"b/{relative_path}",
+    ))
+
+
+def apply_proposal(root, relative_path, proposed_text, approved=False):
+    if approved is not True:
+        raise PermissionError("Explicit approval is required before writing.")
+    if not isinstance(proposed_text, str):
+        raise ValueError("Proposed content must be text.")
+    if len(proposed_text.encode("utf-8")) > MAX_FILE_BYTES:
+        raise ValueError("The proposed file exceeds the 1 MB safety limit.")
+    root = _project_root(root)
+    target, relative = _safe_target(root, relative_path)
+    if not target.is_file():
+        raise ValueError("The target file must already exist. Create it manually for now.")
+    if target.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError("The existing file exceeds the 1 MB safety limit.")
+    original = target.read_text(encoding="utf-8")
+    if original == proposed_text:
+        raise ValueError("There are no changes to apply.")
+    backup_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
+    backup_dir = root / BACKUP_DIR / backup_id
+    backup_file = backup_dir / relative
+    backup_file.parent.mkdir(parents=True, exist_ok=False)
+    shutil.copy2(target, backup_file)
+    try:
+        temporary = target.with_name(target.name + ".bloxbot-tmp")
+        temporary.write_text(proposed_text, encoding="utf-8", newline="")
+        os.replace(temporary, target)
+    except Exception:
+        if temporary.exists():
+            temporary.unlink()
+        raise
+    return {"target": relative, "backup_id": backup_id, "backup_file": str(backup_file)}
+
+
+def list_backups(root):
+    root = _project_root(root)
+    folder = root / BACKUP_DIR
+    if not folder.is_dir():
+        return []
+    return sorted(
+        [p for p in folder.iterdir() if p.is_dir() and not p.is_symlink()],
+        key=lambda p: p.name,
+        reverse=True,
+    )
+
+
+def restore_backup(root, backup_id, approved=False):
+    if approved is not True:
+        raise PermissionError("Explicit approval is required before restoring.")
+    root = _project_root(root)
+    if not backup_id or Path(backup_id).name != backup_id or backup_id in {".", ".."}:
+        raise ValueError("Invalid backup selection.")
+    backup_root = (root / BACKUP_DIR).resolve(strict=False)
+    backup_dir = (backup_root / backup_id).resolve(strict=True)
+    try:
+        backup_dir.relative_to(backup_root)
+    except ValueError:
+        raise ValueError("Backup must belong to this project.") from None
+    if not backup_dir.is_dir() or backup_dir.is_symlink():
+        raise ValueError("Selected backup is not a folder.")
+    files = [p for p in backup_dir.rglob("*") if p.is_file() and not p.is_symlink()]
+    if len(files) != 1:
+        raise ValueError("Backup is incomplete or ambiguous.")
+    backup_file = files[0]
+    relative = backup_file.relative_to(backup_dir)
+    target, _ = _safe_target(root, relative.as_posix())
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        if target.is_symlink() or not target.is_file():
+            raise ValueError("Restore target is not a regular file.")
+        if target.stat().st_size > MAX_FILE_BYTES:
+            raise ValueError("Current target exceeds the 1 MB safety limit.")
+    restore_copy = backup_file.read_bytes()
+    temporary = target.with_name(target.name + ".bloxbot-restore-tmp")
+    temporary.write_bytes(restore_copy)
+    os.replace(temporary, target)
+    return relative.as_posix()
