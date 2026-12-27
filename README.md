@@ -5,7 +5,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 ## Current features
 
 - Local companion bound only to `127.0.0.1:8765`.
-- Health endpoint reports whether the Studio plugin has sent a recent heartbeat.
+- Health endpoint reports whether the Studio plugin has sent a recent heartbeat, plus the open experience Place ID, Game ID, and place version.
 - Studio plugin can connect/disconnect and retries on a timed heartbeat.
 - Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
 - A lightweight desktop window lets you scan projects, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates for server, client, and module scripts.
@@ -25,7 +25,7 @@ Open PowerShell in the downloaded repository folder and run:
 py -3 app.py
 ```
 
-Open [http://127.0.0.1:8765/health](http://127.0.0.1:8765/health). The response should show `"status": "running"`. Keep the PowerShell window open.
+Open [http://127.0.0.1:8765/health](http://127.0.0.1:8765/health). The response should show `"status": "running"`. After connecting Studio, it also reports the open experience identifiers; these are metadata only, not project contents. Keep the PowerShell window open.
 
 ## 2. Connect Roblox Studio
 
@@ -70,7 +70,7 @@ py -m unittest discover -s tests -v
 ## Safety and honest status
 
 - The local service is not exposed to the public internet.
-- The current Studio plugin only sends a heartbeat; it does not read or change scripts inside Studio.
+- The current Studio plugin sends a heartbeat and basic experience identifiers (Place ID, Game ID, place version); it does not read scripts, object names, player data, or change anything inside Studio.
 - The scanner reads files only from the folder explicitly supplied by the user.
 - Automatic AI code generation, project memory, optional AI provider, and Discord integration are not yet implemented. Script creation uses code that you enter manually; editing existing scripts has backup and restore support.
 - Never commit passwords, API keys, or private credentials.
