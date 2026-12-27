@@ -8,7 +8,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 - Health endpoint reports whether the Studio plugin has sent a recent heartbeat.
 - Studio plugin can connect/disconnect and retries on a timed heartbeat.
 - Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
-- A lightweight desktop window lets you scan projects, edit existing scripts with approval, and create new `.lua`/`.luau` scripts after reviewing a diff.
+- A lightweight desktop window lets you scan projects, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates for server, client, and module scripts.
 - Automated tests cover the local API, scanner, guarded edits, new-script creation, backup/restore, and stale-preview protection.
 - No paid AI API or third-party Python package is required for these features.
 
@@ -82,11 +82,11 @@ py -m unittest discover -s tests -v
 1. In the desktop window, select the project folder.
 2. In the **Create a new script** path field, enter a path relative to the project, such as `ServerScriptService/NewScript.server.lua`.
 3. The destination folder must already exist. BloxBot will not create folders automatically.
-4. Put the Luau source in the proposed-content editor.
+4. Optionally choose **Server Script**, **LocalScript**, or **ModuleScript**, then click **Insert template**. Review and customize the starter code and destination path; the suggested folders must already exist in your selected project.
 5. Click **Preview new script** and inspect the diff.
 6. Click **Create approved script** and confirm. BloxBot creates the file only if the path is still unused, then verifies its SHA-256 hash.
 
-New-script creation never overwrites an existing file. It does not execute or validate Luau syntax. If you need to remove a newly created file, do so manually in your project after checking it.
+New-script creation never overwrites an existing file. It does not execute or validate Luau syntax. Templates are starter examples, not a guarantee that your project has the suggested folder structure. If you need to remove a newly created file, do so manually in your project after checking it.
 
 ## 7. Review and apply a proposed script change
 
