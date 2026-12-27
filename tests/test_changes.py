@@ -1,6 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import bloxbot_changes
 
 from bloxbot_changes import (
     apply_proposal,
@@ -110,6 +113,32 @@ class BloxBotChangeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not valid UTF-8"):
             restore_backup(self.root, result["backup_id"], approved=True)
         self.assertEqual((self.root / "main.luau").read_text(encoding="utf-8"), before)
+
+
+    def test_restore_does_not_overwrite_a_concurrent_edit(self):
+        result = apply_proposal(
+            self.root, "main.luau", "print('current')\\n", approved=True
+        )
+        original_store_backup = bloxbot_changes._store_backup
+
+        def store_backup_then_edit(root, relative, content):
+            backup_result = original_store_backup(root, relative, content)
+            (Path(root) / relative).write_text(
+                "changed by another editor\\n", encoding="utf-8"
+            )
+            return backup_result
+
+        with patch(
+            "bloxbot_changes._store_backup",
+            side_effect=store_backup_then_edit,
+        ):
+            with self.assertRaisesRegex(ValueError, "changed during restore"):
+                restore_backup(self.root, result["backup_id"], approved=True)
+
+        self.assertEqual(
+            (self.root / "main.luau").read_text(encoding="utf-8"),
+            "changed by another editor\\n",
+        )
 
     def test_restore_requires_approval(self):
         result = apply_proposal(self.root, "main.luau", "changed\n", approved=True)
