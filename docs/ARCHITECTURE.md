@@ -24,6 +24,11 @@ The app is designed for small Windows PCs, including systems with 4 GB of RAM:
 
 The cache improves exact duplicate handling without retaining source. Eviction is intentional: a cache miss re-runs the local heuristic instead of growing memory indefinitely.
 
+The non-yielding-loop hint uses a lightweight keyword-block scan to keep each
+`while true do` body separate from later code and nested `if`, loop, function,
+and `do` blocks. This is still a review heuristic, not a complete Luau parser;
+malformed or advanced syntax can require manual interpretation.
+
 ## Approval and backup model
 
 Existing-script edits and script restores use:

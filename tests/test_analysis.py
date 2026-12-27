@@ -111,6 +111,38 @@ class BloxBotAnalysisTests(unittest.TestCase):
         codes = {finding["code"] for finding in result["findings"]}
         self.assertNotIn("possible-busy-loop", codes)
 
+    def test_inline_busy_loop_does_not_use_yields_after_its_end(self):
+        result = analyze_source(
+            "ServerScriptService.Main",
+            "Script",
+            "while true do print('busy') end\n"
+            "wait(1)\n",
+        )
+        loops = [
+            finding
+            for finding in result["findings"]
+            if finding["code"] == "possible-busy-loop"
+        ]
+        self.assertEqual([finding["line"] for finding in loops], [1])
+
+    def test_busy_loop_body_respects_nested_blocks(self):
+        result = analyze_source(
+            "ServerScriptService.Main",
+            "Script",
+            "while true do\n"
+            "    if ready then\n"
+            "        print('busy')\n"
+            "    end\n"
+            "end\n"
+            "while true do task.wait(1) end\n",
+        )
+        loops = [
+            finding
+            for finding in result["findings"]
+            if finding["code"] == "possible-busy-loop"
+        ]
+        self.assertEqual([finding["line"] for finding in loops], [1])
+
     def test_reports_dynamic_code_and_empty_scripts(self):
         dynamic = analyze_source("A", "ModuleScript", "local f = loadstring(code)\n")
         self.assertIn("dynamic-code", {finding["code"] for finding in dynamic["findings"]})

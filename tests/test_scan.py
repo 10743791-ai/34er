@@ -39,6 +39,22 @@ class BloxBotScannerTests(unittest.TestCase):
             self.assertNotIn("source", report)
             self.assertTrue(result["read_only"])
 
+    def test_scanner_does_not_miss_inline_busy_loop_due_to_later_wait(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "busy.lua").write_text(
+                "while true do print('busy') end\nwait(1)\n",
+                encoding="utf-8",
+            )
+            result = scan_project(root)
+            findings = result["analysis"][0]["findings"]
+            busy_loops = [
+                finding
+                for finding in findings
+                if finding["code"] == "possible-busy-loop"
+            ]
+            self.assertEqual([finding["line"] for finding in busy_loops], [1])
+
     def test_reports_non_utf8_script_as_unreadable(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
