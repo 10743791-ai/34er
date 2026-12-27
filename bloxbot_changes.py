@@ -57,6 +57,15 @@ def _sha256(content):
     return hashlib.sha256(content).hexdigest()
 
 
+def _read_limited(path, limit, description):
+    """Read at most limit + 1 bytes so concurrent file growth stays bounded."""
+    with Path(path).open("rb") as handle:
+        content = handle.read(limit + 1)
+    if len(content) > limit:
+        raise ValueError(f"{description} exceeds the {limit:,}-byte safety limit.")
+    return content
+
+
 def _write_temp(target, content):
     """Write beside target so os.replace remains on the same filesystem."""
     fd, temporary_name = tempfile.mkstemp(
@@ -99,7 +108,7 @@ def _store_backup(root, relative, content):
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        digest = _sha256(backup_file.read_bytes())
+        digest = _sha256(_read_limited(backup_file, MAX_FILE_BYTES, "Backup"))
         if digest != _sha256(content):
             raise OSError("Backup verification failed.")
 
@@ -199,10 +208,7 @@ def apply_proposal(root, relative_path, proposed_text, approved=False, expected_
     target, relative = _safe_target(root, relative_path)
     if not target.is_file():
         raise ValueError("The target file must already exist. Create it manually for now.")
-    if target.stat().st_size > MAX_FILE_BYTES:
-        raise ValueError("The existing file exceeds the 1 MB safety limit.")
-
-    original_bytes = target.read_bytes()
+    original_bytes = _read_limited(target, MAX_FILE_BYTES, "The existing file")
     original_hash = _sha256(original_bytes)
     if expected_original_sha256 is not None and original_hash != expected_original_sha256:
         raise ValueError("The file changed after the diff was reviewed. Preview the diff again before approving.")
@@ -325,7 +331,7 @@ def restore_backup(root, backup_id, approved=False):
     if backup_file.stat().st_size > MAX_FILE_BYTES:
         raise ValueError("Selected backup exceeds the 1 MB safety limit.")
 
-    restore_bytes = backup_file.read_bytes()
+    restore_bytes = _read_limited(backup_file, MAX_FILE_BYTES, "Selected backup")
     try:
         restore_bytes.decode("utf-8")
     except UnicodeDecodeError:
@@ -355,9 +361,7 @@ def restore_backup(root, backup_id, approved=False):
     if target.exists():
         if target.is_symlink() or not target.is_file():
             raise ValueError("Restore target is not a regular file.")
-        if target.stat().st_size > MAX_FILE_BYTES:
-            raise ValueError("Current target exceeds the 1 MB safety limit.")
-        current_bytes = target.read_bytes()
+        current_bytes = _read_limited(target, MAX_FILE_BYTES, "Current target")
         try:
             current_bytes.decode("utf-8")
         except UnicodeDecodeError:
