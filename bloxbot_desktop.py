@@ -243,7 +243,7 @@ class BloxBotWindow:
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 encoding="utf-8",
-                newline="\\n",
+                newline="\n",
                 prefix=f".{target.name}.",
                 suffix=".tmp",
                 dir=str(target.parent),
@@ -251,7 +251,7 @@ class BloxBotWindow:
             ) as temporary:
                 temporary_path = temporary.name
                 json.dump(cleaned, temporary, ensure_ascii=False, indent=2)
-                temporary.write("\\n")
+                temporary.write("\n")
                 temporary.flush()
                 os.fsync(temporary.fileno())
 
