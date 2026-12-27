@@ -3,6 +3,7 @@
 This module never executes Luau. Writes require an explicit approved=True flag.
 """
 import difflib
+import hashlib
 import os
 import shutil
 import uuid
@@ -50,7 +51,7 @@ def make_diff(relative_path, original, proposed):
     ))
 
 
-def apply_proposal(root, relative_path, proposed_text, approved=False):
+def apply_proposal(root, relative_path, proposed_text, approved=False, expected_original_sha256=None):
     if approved is not True:
         raise PermissionError("Explicit approval is required before writing.")
     if not isinstance(proposed_text, str):
@@ -63,7 +64,14 @@ def apply_proposal(root, relative_path, proposed_text, approved=False):
         raise ValueError("The target file must already exist. Create it manually for now.")
     if target.stat().st_size > MAX_FILE_BYTES:
         raise ValueError("The existing file exceeds the 1 MB safety limit.")
-    original = target.read_text(encoding="utf-8")
+    original_bytes = target.read_bytes()
+    original_hash = hashlib.sha256(original_bytes).hexdigest()
+    if expected_original_sha256 is not None and original_hash != expected_original_sha256:
+        raise ValueError("The file changed after the diff was reviewed. Preview the diff again before approving.")
+    try:
+        original = original_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("The target file is not valid UTF-8 text.") from None
     if original == proposed_text:
         raise ValueError("There are no changes to apply.")
     backup_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
@@ -79,11 +87,16 @@ def apply_proposal(root, relative_path, proposed_text, approved=False):
         temporary = target.with_name(target.name + ".bloxbot-tmp")
         temporary.write_text(proposed_text, encoding="utf-8", newline="")
         os.replace(temporary, target)
+        saved_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+        expected_saved_hash = hashlib.sha256(proposed_text.encode("utf-8")).hexdigest()
+        if saved_hash != expected_saved_hash:
+            shutil.copy2(backup_file, target)
+            raise OSError("Saved content verification failed; original file was restored from backup.")
     except Exception:
         if temporary.exists():
             temporary.unlink()
         raise
-    return {"target": relative, "backup_id": backup_id, "backup_file": str(backup_file)}
+    return {"target": relative, "backup_id": backup_id, "backup_file": str(backup_file), "sha256": saved_hash}
 
 
 def list_backups(root):
