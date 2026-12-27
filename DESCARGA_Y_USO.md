@@ -10,7 +10,7 @@
 4. Comprueba que tienes Python 3.10 o posterior. En PowerShell puedes ejecutar `py -3 --version`.
 5. Haz doble clic en **INICIAR_BLOXBOT.bat**.
 
-No necesitas instalar paquetes de Python ni introducir tarjeta bancaria. Python sí debe estar instalado; si falta, usa [python.org para Windows](https://www.python.org/downloads/windows/).
+No necesitas instalar paquetes de Python ni introducir tarjeta bancaria. Python sí debe estar instalado; el instalador oficial debe incluir Tcl/Tk (Tkinter). Descárgalo de [python.org para Windows](https://www.python.org/downloads/windows/).
 
 ## Qué archivo hace cada cosa
 
