@@ -28,9 +28,13 @@ class GeminiAPIError(ValueError):
 
 def propose_change(source, instruction, api_key=None, model=None):
     """Ask Gemini for a complete replacement script; never applies or executes it."""
-    if not isinstance(source, str) or not source:
+    if not isinstance(source, str) or not source.strip():
         raise ValueError("Primero elige y carga un script que no esté vacío.")
-    if len(source.encode("utf-8")) > MAX_SOURCE_BYTES:
+    try:
+        source_bytes = source.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("El script contiene caracteres Unicode no válidos.") from None
+    if len(source_bytes) > MAX_SOURCE_BYTES:
         raise ValueError("Gemini admite propuestas para scripts de hasta 64 KB.")
     if not isinstance(instruction, str) or not instruction.strip():
         raise ValueError("Describe el cambio que quieres que proponga Gemini.")
@@ -39,7 +43,8 @@ def propose_change(source, instruction, api_key=None, model=None):
 
     api_key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
     if (
-        not api_key
+        not isinstance(api_key, str)
+        or not api_key
         or len(api_key) > 500
         or any(ord(char) < 32 or ord(char) > 126 for char in api_key)
     ):

@@ -80,6 +80,19 @@ class GeminiClientTests(unittest.TestCase):
                 propose_change("x" * (MAX_SOURCE_BYTES + 1), "Improve this script.", "key")
         build_opener.assert_not_called()
 
+    def test_whitespace_source_is_rejected_before_network_request(self):
+        with patch("bloxbot_gemini.build_opener") as build_opener:
+            with self.assertRaisesRegex(ValueError, "no esté vacío"):
+                propose_change("   \n\t", "Improve this script.", "key")
+        build_opener.assert_not_called()
+
+    def test_non_string_api_key_is_rejected_before_network_request(self):
+        with patch("bloxbot_gemini.build_opener") as build_opener:
+            with patch.dict("os.environ", {"GEMINI_API_KEY": ""}):
+                with self.assertRaisesRegex(GeminiAPIError, "GEMINI_API_KEY"):
+                    propose_change("print('x')", "Improve this script.", api_key=123)
+        build_opener.assert_not_called()
+
     def test_invalid_or_incomplete_response_is_rejected(self):
         with patch(
             "bloxbot_gemini.build_opener"
