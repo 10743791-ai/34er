@@ -22,7 +22,7 @@ class BloxBotScannerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "review.luau").write_text(
-                "-- TODO: review this later\\nlocal fn = loadstring(code)\\n",
+                "-- TODO: review this later\nlocal fn = loadstring(code)\n",
                 encoding="utf-8",
             )
             result = scan_project(root)
