@@ -117,14 +117,14 @@ class BloxBotChangeTests(unittest.TestCase):
 
     def test_restore_does_not_overwrite_a_concurrent_edit(self):
         result = apply_proposal(
-            self.root, "main.luau", "print('current')\\n", approved=True
+            self.root, "main.luau", "print('current')\n", approved=True
         )
         original_store_backup = bloxbot_changes._store_backup
 
         def store_backup_then_edit(root, relative, content):
             backup_result = original_store_backup(root, relative, content)
             (Path(root) / relative).write_text(
-                "changed by another editor\\n", encoding="utf-8"
+                "changed by another editor\n", encoding="utf-8"
             )
             return backup_result
 
@@ -137,7 +137,7 @@ class BloxBotChangeTests(unittest.TestCase):
 
         self.assertEqual(
             (self.root / "main.luau").read_text(encoding="utf-8"),
-            "changed by another editor\\n",
+            "changed by another editor\n",
         )
 
     def test_restore_requires_approval(self):
