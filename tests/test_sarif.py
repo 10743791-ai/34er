@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from bloxbot_sarif import prepare_sarif_export
+from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
 
 
 class SarifExportTests(unittest.TestCase):
@@ -77,6 +77,51 @@ class SarifExportTests(unittest.TestCase):
         finding = prepare_sarif_export(report)["runs"][0]["results"][0]
         self.assertEqual(finding["level"], "note")
         self.assertEqual(finding["locations"][0]["physicalLocation"]["region"]["startLine"], 1)
+
+
+    def test_exports_local_project_scan_with_relative_paths_only(self):
+        project_scan = {
+            "read_only": True,
+            "root": "C:/Users/Person/PrivateGame",
+            "analysis": [{
+                "path": "ServerScriptService\\Main.server.lua",
+                "class_name": "Script file",
+                "sha256": "private-hash",
+                "source": "private code",
+                "findings": [{
+                    "code": "legacy-wait",
+                    "severity": "info",
+                    "line": 3,
+                    "message": "Consider task.wait().",
+                }],
+            }],
+        }
+        result = prepare_project_sarif_export(project_scan)
+        run = result["runs"][0]
+        finding = run["results"][0]
+        self.assertEqual(run["properties"]["analysisScope"], "local-project-folder")
+        self.assertFalse(run["properties"]["locationsUseRobloxExplorerPaths"])
+        self.assertTrue(run["properties"]["locationsUseLocalProjectPaths"])
+        self.assertEqual(
+            finding["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+            "ServerScriptService/Main.server.lua",
+        )
+        serialized = json.dumps(result)
+        for private_value in ("C:/Users/Person", "private-hash", "private code"):
+            self.assertNotIn(private_value, serialized)
+
+    def test_local_project_export_rejects_absolute_and_traversal_paths(self):
+        for path in ("C:/private/script.lua", "/private/script.lua", "../outside.lua"):
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError):
+                    prepare_project_sarif_export({
+                        "read_only": True,
+                        "analysis": [{"path": path, "findings": []}],
+                    })
+
+    def test_local_project_export_requires_read_only_scan(self):
+        with self.assertRaises(ValueError):
+            prepare_project_sarif_export({"analysis": []})
 
     def test_rejects_incomplete_or_malformed_reports(self):
         invalid = (None, [], {}, {"ok": False, "scripts": []}, {"ok": True, "scripts": {}},
