@@ -34,12 +34,11 @@ Open [http://127.0.0.1:8765/health](http://127.0.0.1:8765/health). The response 
 ## 2. Connect Roblox Studio
 
 1. Import `roblox-plugin/BloxBotBridge.lua` as a local Studio plugin.
-2. In Studio, click the BloxBot toolbar button.
-3. If Studio asks permission for localhost communication, approve it only if you trust this local project.
-4. Open the health URL again. `studio_connected` should become `true` while heartbeats continue.
-5. Open the **BloxBot** dock widget from the Studio toolbar. The widget explains what data is sent locally. Click **Scan Explorer + scripts** to start a scan. Review its status message when it finishes.
-
-6. Click the toolbar button again to disconnect.
+2. In Studio, click the **BloxBot** toolbar button to open its dock widget.
+3. In the widget, click **Connect to BloxBot**. If Studio asks permission for localhost communication, approve it only if you trust this local project.
+4. Wait until the panel says it is connected. The health URL should show `studio_connected: true`.
+5. Read the privacy note in the widget, then click **Scan Explorer + scripts**. Wait for the scan-complete message.
+6. In the Windows BloxBot app, click **Load Studio scan** to view the report. Click **Disconnect** in the Studio widget when finished.
 
 Roblox documents that Studio plugins can communicate with software on the same computer through `localhost` or `127.0.0.1`, and may request permission for the address. See the [Roblox Creator Hub HTTP documentation](https://create.roblox.com/docs/cloud-services/http-service).
 
