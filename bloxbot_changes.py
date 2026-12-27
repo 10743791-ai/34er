@@ -275,12 +275,15 @@ def restore_backup(root, backup_id, approved=False):
     except ValueError:
         raise ValueError("Backup folder must remain inside the project.") from None
 
-    backup_dir = (backup_root / backup_id).resolve(strict=True)
+    backup_candidate = backup_root / backup_id
+    if backup_candidate.is_symlink():
+        raise ValueError("A backup selection cannot be a symbolic link.")
+    backup_dir = backup_candidate.resolve(strict=True)
     try:
         backup_dir.relative_to(backup_root)
     except ValueError:
         raise ValueError("Backup must belong to this project.") from None
-    if not backup_dir.is_dir() or backup_dir.is_symlink():
+    if not backup_dir.is_dir():
         raise ValueError("Selected backup is not a folder.")
 
     files = [path for path in backup_dir.rglob("*") if path.is_file() and not path.is_symlink()]
@@ -318,8 +321,9 @@ def restore_backup(root, backup_id, approved=False):
             raise ValueError("Current target is not valid UTF-8 text.") from None
 
     # Every restore is itself reversible: preserve the file being replaced.
+    undo_backup_file = None
     if current_bytes is not None:
-        _store_backup(root, relative, current_bytes)
+        _, undo_backup_file = _store_backup(root, relative, current_bytes)
 
     replaced = False
     try:
@@ -327,9 +331,15 @@ def restore_backup(root, backup_id, approved=False):
         replaced = True
         if _sha256(target.read_bytes()) != _sha256(restore_bytes):
             raise OSError("Restored content verification failed.")
-    except Exception:
+    except Exception as restore_error:
         if replaced and current_bytes is not None:
-            _atomic_write(target, current_bytes)
-        raise
+            try:
+                _atomic_write(target, current_bytes)
+            except OSError as rollback_error:
+                raise OSError(
+                    "The restore failed and automatic rollback also failed. "
+                    f"The pre-restore copy is preserved at: {undo_backup_file}"
+                ) from rollback_error
+        raise restore_error
 
     return relative
