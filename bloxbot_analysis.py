@@ -7,6 +7,9 @@ import hashlib
 import re
 from collections import Counter
 
+MAX_FINDINGS_PER_SCRIPT = 20
+
+
 RULES = (
     (
         "dynamic-code",
@@ -46,10 +49,18 @@ def analyze_source(path, class_name, source):
         raise ValueError("Source must be text.")
     encoded = source.encode("utf-8")
     findings = []
+    findings_truncated = 0
     lines = source.splitlines()
 
+    def add_finding(finding):
+        nonlocal findings_truncated
+        if len(findings) < MAX_FINDINGS_PER_SCRIPT:
+            findings.append(finding)
+        else:
+            findings_truncated += 1
+
     if not source.strip():
-        findings.append({
+        add_finding({
             "code": "empty-script",
             "severity": "info",
             "line": 1,
@@ -59,7 +70,7 @@ def analyze_source(path, class_name, source):
     for line_number, line in enumerate(lines, start=1):
         for code, severity, pattern, message in RULES:
             if pattern.search(line):
-                findings.append({
+                add_finding({
                     "code": code,
                     "severity": severity,
                     "line": line_number,
@@ -72,7 +83,7 @@ def analyze_source(path, class_name, source):
     ):
         match = re.search(r"\bwhile\s+true\s+do\b", source)
         line_number = source.count("\n", 0, match.start()) + 1
-        findings.append({
+        add_finding({
             "code": "possible-busy-loop",
             "severity": "warning",
             "line": line_number,
@@ -86,6 +97,7 @@ def analyze_source(path, class_name, source):
         "byte_count": len(encoded),
         "sha256": hashlib.sha256(encoded).hexdigest(),
         "findings": findings,
+        "findings_truncated": findings_truncated,
     }
 
 
