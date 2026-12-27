@@ -43,6 +43,7 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 - [x] Analyse locally without executing Luau; report heuristic hints, hashes, and exact duplicate sources.
 - [x] Discard raw script source after analysis and keep only the latest report in memory.
 - [x] Display the latest scan in the Windows desktop window.
+- [x] Compare consecutive scans using in-memory script paths and SHA-256 fingerprints only.
 - [ ] Verify the complete scan on the user's Windows PC and Roblox Studio.
 - [ ] Improve analysis with a real Luau parser before claiming syntax diagnostics.
 
