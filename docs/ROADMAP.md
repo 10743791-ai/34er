@@ -34,12 +34,6 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 - [x] Test stale previews, path traversal, backup integrity, and reversible restores.
 - [ ] Verify the complete workflow on the user's Windows PC with a disposable test project.
 
-## Milestone 3 — deeper Studio bridge
-
-- [x] Send connection heartbeat and basic Place ID, Game ID, and place version metadata.
-- [x] Add user-initiated read-only Explorer inventory and script inspection.
-- [ ] Do not enable remote edits until preview, approval, backup, and rollback are verified end to end.
-
 ## Milestone 3 — read-only Studio inspection
 
 - [x] Add a dockable Studio panel.
@@ -66,4 +60,4 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 - [x] Confirm the GitHub Actions run completes successfully for the current code on Python 3.10, 3.11, and 3.12.
 - [ ] Verify the full app and plugin together on Windows and Roblox Studio.
 
-The Studio plugin currently sends heartbeat and basic experience metadata only. It does not read scripts, object names, player data, or modify the place. The old Discord bot repository remains separate and must not be changed as part of BloxBot work.
+The Studio plugin sends heartbeat and basic experience metadata. When the user explicitly starts a scan, it reads Explorer names/paths/classes and script source for local analysis; it does not read player data or modify the place. Remote editing through Studio remains disabled. The old Discord bot repository remains separate and must not be changed as part of BloxBot work.
