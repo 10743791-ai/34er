@@ -5,11 +5,12 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 ## Current features
 
 - Local companion bound only to `127.0.0.1:8765`.
-- Health endpoint reports whether the Studio plugin has sent a recent heartbeat, plus the open experience Place ID, Game ID, and place version.
+- Health endpoint reports heartbeat age/timeout, connection status, and the open experience Place ID, Game ID, and place version. Heartbeat data is size-limited and validated before shared state changes.
 - Studio plugin can connect/disconnect, reports connection state changes, and automatically retries failed localhost requests with backoff (5–30 seconds); normal heartbeats run every 15 seconds.
 - Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
+- Desktop connection checks run in a worker thread so slow localhost responses do not freeze the Tkinter window.
 - A lightweight desktop window lets you scan projects, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates for server, client, and module scripts.
-- Automated tests cover the local API, scanner, guarded edits, new-script creation, backup/restore, and stale-preview protection.
+- Automated tests cover API validation/timeout, scanning, guarded edits, atomic writes, backup integrity, reversible restores, and stale-preview protection.
 - No paid AI API or third-party Python package is required for these features.
 
 ## Requirements
@@ -58,7 +59,7 @@ py -3 bloxbot_scan.py "C:\\Users\\YOUR_USER\\Documents\\MyRobloxProject"
 ```
 
 Replace the example path with your actual project folder. The scanner:
-- Lists `.lua` and `.luau` files.
+- Lists `.lua` and `.luau` files while pruning ignored/hidden/dependency directories.
 - Finds exact duplicate files.
 - Skips hidden folders and common dependency folders.
 - Does not edit, move, or delete project files.
@@ -98,8 +99,8 @@ The desktop app now includes a guarded editing workflow for an **existing** .lua
 3. Preview the unified diff. Review the removed (-) and added (+) lines.
 4. Only click **Apply approved change** after reviewing the diff and confirming the approval prompt. BloxBot checks that the original file has not changed since the preview; if it has, the operation is rejected and you must preview again.
 5. BloxBot saves the original file under `.bloxbot_backups` before replacing it.
-6. Use **Restore selected backup** to restore a previous version after confirming.
+6. Use **Restore selected backup** to restore a previous version after confirming. Before restoring, BloxBot also saves the current file as a new backup, so the restore itself can be undone.
 
-Safety limits: BloxBot does not execute Luau, rejects paths outside the selected project and symbolic links, requires destination folders to exist for new scripts, never overwrites an existing file during creation, and limits each file to 1 MB. Backups are stored inside the selected project folder. After writing, BloxBot verifies the saved file hash. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
+Safety limits: BloxBot does not execute Luau, rejects paths outside the selected project and symbolic links, requires destination folders to exist for new scripts, never overwrites an existing file during creation, and limits each file to 1 MB. Backups are stored inside the selected project folder. File writes use a temporary file and atomic replacement, and saved results are hash-verified. Restoring a backup first preserves the current version as an undo point. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
 
 See [the roadmap](docs/ROADMAP.md) for the next milestones.
