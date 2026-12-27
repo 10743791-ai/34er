@@ -1,6 +1,6 @@
 """Small offline heuristics for Roblox Luau scripts.
 
-This module never executes code and never attempts to parse or rewrite Luau.
+This module never executes code and never attempts to rewrite Luau.
 Findings are review hints, not proof of a bug.
 """
 import hashlib
@@ -8,6 +8,7 @@ import re
 from collections import Counter
 
 MAX_FINDINGS_PER_SCRIPT = 20
+LONG_BRACKET_OPEN = re.compile(r"\[(=*)\[")
 
 
 RULES = (
@@ -35,13 +36,79 @@ RULES = (
         re.compile(r"(?<![\w.])delay\s*\("),
         "Uses delay(); consider task.delay() where appropriate.",
     ),
-    (
-        "todo-marker",
-        "info",
-        re.compile(r"\b(TODO|FIXME|HACK)\b", re.IGNORECASE),
-        "Contains a TODO/FIXME/HACK marker that may need attention.",
-    ),
 )
+
+
+def _mask_region(chars, source, start, end):
+    """Replace non-newline characters in a region, preserving offsets and lines."""
+    for index in range(start, end):
+        if source[index] not in "\r\n":
+            chars[index] = " "
+
+
+def _mask_non_code(source):
+    """Return (code_only, comments_only), preserving source length and newlines.
+
+    Handles quoted strings, escaped quotes, Lua long-bracket strings, line
+    comments, and long-bracket comments with any number of equals signs.
+    The scanner is deliberately lexical and conservative, not a full parser.
+    """
+    code_chars = list(source)
+    comment_chars = ["\n" if char == "\n" else "\r" if char == "\r" else " "
+                     for char in source]
+    length = len(source)
+    index = 0
+
+    while index < length:
+        # Quoted string: contents must not be treated as executable source.
+        if source[index] in ("'", '"'):
+            quote = source[index]
+            start = index
+            index += 1
+            while index < length:
+                char = source[index]
+                if char == "\\":
+                    index += 2
+                    continue
+                if char == quote:
+                    index += 1
+                    break
+                index += 1
+            _mask_region(code_chars, source, start, min(index, length))
+            continue
+
+        # Line or long-bracket comment.
+        if source.startswith("--", index):
+            start = index
+            long_open = LONG_BRACKET_OPEN.match(source, index + 2)
+            if long_open:
+                close_token = "]" + long_open.group(1) + "]"
+                close_start = source.find(close_token, long_open.end())
+                end = length if close_start < 0 else close_start + len(close_token)
+            else:
+                newline = source.find("\n", index)
+                end = length if newline < 0 else newline
+            _mask_region(code_chars, source, start, end)
+            for position in range(start, end):
+                if source[position] not in "\r\n":
+                    comment_chars[position] = source[position]
+            index = end
+            continue
+
+        # Lua long-bracket string (e.g. [[...]] or [=[...]=]).
+        if source[index] == "[":
+            long_open = LONG_BRACKET_OPEN.match(source, index)
+            if long_open:
+                close_token = "]" + long_open.group(1) + "]"
+                close_start = source.find(close_token, long_open.end())
+                end = length if close_start < 0 else close_start + len(close_token)
+                _mask_region(code_chars, source, index, end)
+                index = end
+                continue
+
+        index += 1
+
+    return "".join(code_chars), "".join(comment_chars)
 
 
 def analyze_source(path, class_name, source):
@@ -51,6 +118,9 @@ def analyze_source(path, class_name, source):
     findings = []
     findings_truncated = 0
     lines = source.splitlines()
+    code_only, comments_only = _mask_non_code(source)
+    code_lines = code_only.splitlines()
+    comment_lines = comments_only.splitlines()
 
     def add_finding(finding):
         nonlocal findings_truncated
@@ -67,23 +137,31 @@ def analyze_source(path, class_name, source):
             "message": "Script is empty.",
         })
 
-    for line_number, line in enumerate(lines, start=1):
+    for line_number, code_line in enumerate(code_lines, start=1):
+        comment_line = comment_lines[line_number - 1] if line_number <= len(comment_lines) else ""
         for code, severity, pattern, message in RULES:
-            if pattern.search(line):
+            if pattern.search(code_line):
                 add_finding({
                     "code": code,
                     "severity": severity,
                     "line": line_number,
                     "message": message,
                 })
+        if re.search(r"\b(TODO|FIXME|HACK)\b", comment_line, re.IGNORECASE):
+            add_finding({
+                "code": "todo-marker",
+                "severity": "info",
+                "line": line_number,
+                "message": "Contains a TODO/FIXME/HACK marker that may need attention.",
+            })
 
-    loop_match = re.search(r"\bwhile\s+true\s+do\b", source)
+    loop_match = re.search(r"\bwhile\s+true\s+do\b", code_only)
     if loop_match:
-        loop_line_index = source.count("\n", 0, loop_match.start())
-        loop_line = lines[loop_line_index]
+        loop_line_index = code_only.count("\n", 0, loop_match.start())
+        loop_line = code_lines[loop_line_index]
         loop_indent = len(loop_line) - len(loop_line.lstrip(" \t"))
         body_lines = []
-        for body_line in lines[loop_line_index + 1:]:
+        for body_line in code_lines[loop_line_index + 1:]:
             end_match = re.match(r"^([ \t]*)end\b", body_line)
             if end_match:
                 end_indent = len(end_match.group(1))
