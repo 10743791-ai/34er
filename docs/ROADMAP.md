@@ -37,9 +37,20 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 ## Milestone 3 — deeper Studio bridge
 
 - [x] Send connection heartbeat and basic Place ID, Game ID, and place version metadata.
-- [ ] Add read-only Explorer inventory with a clear permission boundary.
-- [ ] Add read-only script inspection through the Studio plugin.
+- [x] Add user-initiated read-only Explorer inventory and script inspection.
 - [ ] Do not enable remote edits until preview, approval, backup, and rollback are verified end to end.
+
+## Milestone 3 — read-only Studio inspection
+
+- [x] Add a dockable Studio panel.
+- [x] Require the user to click **Scan Explorer + scripts** before collecting project data.
+- [x] Read Explorer instance names, paths, class names, and script source through ScriptEditorService.
+- [x] Upload in bounded, authenticated chunks with strict item/source limits and cancellation.
+- [x] Analyse locally without executing Luau; report heuristic hints, hashes, and exact duplicate sources.
+- [x] Discard raw script source after analysis and keep only the latest report in memory.
+- [x] Display the latest scan in the Windows desktop window.
+- [ ] Verify the complete scan on the user's Windows PC and Roblox Studio.
+- [ ] Improve analysis with a real Luau parser before claiming syntax diagnostics.
 
 ## Milestone 4 — optional AI and Discord integration
 
