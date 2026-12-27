@@ -95,6 +95,10 @@ Replace the example path with your actual project folder. The scanner:
 py -m unittest discover -s tests -v
 ```
 
+## Architecture and resource limits
+
+See [the architecture notes](docs/ARCHITECTURE.md) for process boundaries, memory limits and the Studio read-only contract. The desktop uses worker threads and bounded queues so scans do not block the Tkinter window. Local scans stop after 5,000 candidate scripts or 50 MB of source, with a 1 MB per-file read limit; files that change during a scan are skipped. Analysis caches are limited to 128 unique reports and evict the oldest entries.
+
 ## Safety and honest status
 
 - The local service is not exposed to the public internet.

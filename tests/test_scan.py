@@ -1,10 +1,27 @@
-import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bloxbot_scan import scan_project
+from bloxbot_scan import MAX_FILE_BYTES, analyze_source, scan_project
+
+
+def _scan_during_file_growth(root, path, appended_bytes):
+    original_fstat = os.fstat
+    changed = False
+
+    def fstat_then_grow(file_descriptor):
+        nonlocal changed
+        result = original_fstat(file_descriptor)
+        if not changed:
+            changed = True
+            with path.open("ab") as growing_file:
+                growing_file.write(appended_bytes)
+        return result
+
+    with patch("bloxbot_scan.os.fstat", side_effect=fstat_then_grow):
+        return scan_project(root)
 
 
 class BloxBotScannerTests(unittest.TestCase):
@@ -39,6 +56,22 @@ class BloxBotScannerTests(unittest.TestCase):
             self.assertNotIn("source", report)
             self.assertTrue(result["read_only"])
 
+    def test_scanner_does_not_miss_inline_busy_loop_due_to_later_wait(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "busy.lua").write_text(
+                "while true do print('busy') end\nwait(1)\n",
+                encoding="utf-8",
+            )
+            result = scan_project(root)
+            findings = result["analysis"][0]["findings"]
+            busy_loops = [
+                finding
+                for finding in findings
+                if finding["code"] == "possible-busy-loop"
+            ]
+            self.assertEqual([finding["line"] for finding in busy_loops], [1])
+
     def test_reports_non_utf8_script_as_unreadable(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -60,25 +93,6 @@ class BloxBotScannerTests(unittest.TestCase):
             (root / "main.luau").write_text("print('ok')", encoding="utf-8")
             result = scan_project(root)
             self.assertEqual(result["scripts"], ["main.luau"])
-
-    def test_actual_read_is_bounded_when_file_grows_after_stat(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            growing = root / "growing.lua"
-            growing.write_text("small at stat time", encoding="utf-8")
-            original_open = Path.open
-
-            def larger_read(path, *args, **kwargs):
-                if path == growing and args and args[0] == "rb":
-                    return io.BytesIO(b"x" * 1_000_001)
-                return original_open(path, *args, **kwargs)
-
-            with patch.object(Path, "open", new=larger_read):
-                result = scan_project(root)
-
-            self.assertEqual(result["script_count"], 0)
-            self.assertEqual(result["skipped_large_files"], ["growing.lua"])
-
 
     def test_stops_at_script_count_limit(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -116,6 +130,57 @@ class BloxBotScannerTests(unittest.TestCase):
             result = scan_project(root)
             self.assertEqual(result["script_count"], 0)
             self.assertEqual(result["skipped_large_files"], ["too_big.lua"])
+
+    def test_bounded_read_rejects_file_growing_past_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            growing = root / "growing.lua"
+            growing.write_bytes(b"x")
+            result = _scan_during_file_growth(
+                root,
+                growing,
+                b"x" * MAX_FILE_BYTES,
+            )
+            self.assertEqual(result["script_count"], 0)
+            self.assertEqual(result["skipped_large_files"], ["growing.lua"])
+            self.assertEqual(result["unreadable_files"], [])
+
+    def test_bounded_read_rejects_file_changed_during_scan(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            changing = root / "changing.lua"
+            changing.write_bytes(b"before")
+            result = _scan_during_file_growth(root, changing, b"after")
+            self.assertEqual(result["script_count"], 0)
+            self.assertEqual(result["skipped_large_files"], [])
+            self.assertEqual(result["unreadable_files"], [str(changing)])
+
+    def test_duplicate_files_reuse_cached_analysis(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "one.lua").write_text("wait(1)\n", encoding="utf-8")
+            (root / "two.lua").write_text("wait(1)\n", encoding="utf-8")
+            with patch("bloxbot_scan.analyze_source", wraps=analyze_source) as mocked:
+                result = scan_project(root)
+            self.assertEqual(mocked.call_count, 1)
+            self.assertEqual(
+                {report["path"] for report in result["analysis"]},
+                {"one.lua", "two.lua"},
+            )
+
+    def test_cached_duplicate_report_paths_are_independent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "one.lua").write_text("wait(1)\n", encoding="utf-8")
+            (root / "two.lua").write_text("wait(1)\n", encoding="utf-8")
+            result = scan_project(root)
+            reports = {report["path"]: report for report in result["analysis"]}
+            original_message = reports["two.lua"]["findings"][0]["message"]
+            reports["one.lua"]["findings"][0]["message"] = "mutated"
+            self.assertEqual(
+                reports["two.lua"]["findings"][0]["message"],
+                original_message,
+            )
 
 
 if __name__ == "__main__":

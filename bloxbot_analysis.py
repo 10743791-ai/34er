@@ -5,10 +5,18 @@ Findings are review hints, not proof of a bug.
 """
 import hashlib
 import re
-from collections import Counter
+from bisect import bisect_right
+from collections import Counter, OrderedDict
+from copy import deepcopy
 
 MAX_FINDINGS_PER_SCRIPT = 20
+MAX_ANALYSIS_CACHE_ENTRIES = 128
 LONG_BRACKET_OPEN = re.compile(r"\[(=*)\[")
+BUSY_LOOP = re.compile(r"\bwhile\s+true\s+do\b")
+BLOCK_KEYWORD = re.compile(r"\b(?:while|for|function|if|do|repeat|end|until)\b")
+YIELD_CALL = re.compile(
+    r"\btask\.wait\s*\(|(?<![\w.])wait\s*\(|:Wait\s*\(|\.Heartbeat:Wait\s*\("
+)
 
 
 RULES = (
@@ -111,6 +119,49 @@ def _mask_non_code(source):
     return "".join(code_chars), "".join(comment_chars)
 
 
+def _busy_loop_bodies(code_only):
+    """Return body spans for while-true blocks using balanced Luau block keywords."""
+    stack = []
+    bodies = []
+    for token in BLOCK_KEYWORD.finditer(code_only):
+        keyword = token.group()
+        if keyword in {"while", "for"}:
+            match = BUSY_LOOP.match(code_only, token.start()) if keyword == "while" else None
+            stack.append({
+                "kind": keyword,
+                "busy": match is not None,
+                "body_start": None,
+                "match": match,
+                "awaiting_do": True,
+            })
+        elif keyword in {"function", "if"}:
+            stack.append({"kind": keyword, "busy": False})
+        elif keyword == "repeat":
+            stack.append({"kind": "repeat", "busy": False})
+        elif keyword == "do":
+            if stack and stack[-1]["kind"] in {"while", "for"} and stack[-1]["awaiting_do"]:
+                stack[-1]["awaiting_do"] = False
+                stack[-1]["body_start"] = token.end()
+            else:
+                stack.append({"kind": "do", "busy": False})
+        elif keyword == "end":
+            if stack and stack[-1]["kind"] != "repeat":
+                block = stack.pop()
+                if block["busy"] and block["body_start"] is not None:
+                    bodies.append((
+                        block["match"].start(),
+                        block["body_start"],
+                        token.start(),
+                    ))
+        elif keyword == "until" and stack and stack[-1]["kind"] == "repeat":
+            stack.pop()
+
+    for block in stack:
+        if block["busy"] and block["body_start"] is not None:
+            bodies.append((block["match"].start(), block["body_start"], len(code_only)))
+    return sorted(bodies)
+
+
 def analyze_source(path, class_name, source):
     if not isinstance(source, str):
         raise ValueError("Source must be text.")
@@ -155,30 +206,15 @@ def analyze_source(path, class_name, source):
                 "message": "Contains a TODO/FIXME/HACK marker that may need attention.",
             })
 
-    loop_match = re.search(r"\bwhile\s+true\s+do\b", code_only)
-    if loop_match:
-        loop_line_index = code_only.count("\n", 0, loop_match.start())
-        loop_line = code_lines[loop_line_index]
-        loop_indent = len(loop_line) - len(loop_line.lstrip(" \t"))
-        body_lines = []
-        for body_line in code_lines[loop_line_index + 1:]:
-            end_match = re.match(r"^([ \t]*)end\b", body_line)
-            if end_match:
-                end_indent = len(end_match.group(1))
-                if end_indent <= loop_indent:
-                    break
-            body_lines.append(body_line)
-
-        loop_body = "\n".join(body_lines)
-        has_obvious_yield = re.search(
-            r"\btask\.wait\s*\(|(?<![\w.])wait\s*\(|:Wait\s*\(|\.Heartbeat:Wait\s*\(",
-            loop_body,
-        )
+    newline_offsets = [index for index, char in enumerate(code_only) if char == "\n"]
+    for loop_start, body_start, body_end in _busy_loop_bodies(code_only):
+        loop_line_number = bisect_right(newline_offsets, loop_start) + 1
+        has_obvious_yield = YIELD_CALL.search(code_only, body_start, body_end)
         if not has_obvious_yield:
             add_finding({
                 "code": "possible-busy-loop",
                 "severity": "warning",
-                "line": loop_line_index + 1,
+                "line": loop_line_number,
                 "message": "Infinite loop has no obvious yield; review to avoid freezing or high CPU use.",
             })
 
@@ -198,6 +234,7 @@ def analyze_scripts(records):
     reports = []
     skipped = []
     hashes = {}
+    cached_reports = OrderedDict()
 
     for record in records:
         path = record["path"]
@@ -211,7 +248,17 @@ def analyze_scripts(records):
             })
             continue
 
-        report = analyze_source(path, class_name, source)
+        digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        if digest in cached_reports:
+            report = deepcopy(cached_reports[digest])
+            cached_reports.move_to_end(digest)
+            report["path"] = path
+            report["class_name"] = class_name
+        else:
+            report = analyze_source(path, class_name, source)
+            cached_reports[digest] = deepcopy(report)
+            if len(cached_reports) > MAX_ANALYSIS_CACHE_ENTRIES:
+                cached_reports.popitem(last=False)
         reports.append(report)
         hashes.setdefault(report["sha256"], []).append(path)
 

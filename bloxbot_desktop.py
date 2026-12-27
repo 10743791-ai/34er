@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import queue
+import sys
 import tempfile
 import threading
 import tkinter as tk
@@ -19,6 +20,7 @@ from bloxbot_scan import scan_project
 from bloxbot_changes import MAX_FILE_BYTES, apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
 from bloxbot_report import prepare_report_export
 from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
+from bloxbot_ui_format import format_project_scan
 
 
 def _read_script_bytes_limited(path):
@@ -30,12 +32,19 @@ def _read_script_bytes_limited(path):
     return content
 
 
+def _wheel_scroll_units(delta):
+    if not delta:
+        return 0
+    steps = max(1, abs(delta) // 120)
+    return -steps if delta > 0 else steps
+
+
 class BloxBotWindow:
     def __init__(self, root):
         self.root = root
         self.root.title("BloxBot — Roblox Studio Assistant")
-        self.root.geometry("900x820")
-        self.root.minsize(650, 600)
+        self.root.geometry("980x660")
+        self.root.minsize(700, 480)
         self.folder = tk.StringVar()
         self.status = tk.StringVar(value="Choose a Roblox project folder to begin.")
         self.selected_script = tk.StringVar()
@@ -62,26 +71,103 @@ class BloxBotWindow:
         self._connection_check_running = False
         self._connection_timer_id = None
         self._closing = False
+        self._configure_style()
         self._build()
+        self.root.bind_all("<MouseWheel>", self._on_mousewheel, add="+")
+        self.root.bind_all("<Button-4>", self._on_mousewheel_linux, add="+")
+        self.root.bind_all("<Button-5>", self._on_mousewheel_linux, add="+")
+        self.root.bind_all(
+            "<Prior>", lambda event: self._on_page_scroll(event, -1), add="+"
+        )
+        self.root.bind_all(
+            "<Next>", lambda event: self._on_page_scroll(event, 1), add="+"
+        )
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self._schedule_connection_check(500)
 
-    def _build(self):
-        outer = ttk.Frame(self.root, padding=14)
-        outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="BloxBot", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="Project inspection • Reviewed changes • Backups before writing",
-                  foreground="#555555").pack(anchor="w", pady=(0, 14))
+    def _configure_style(self):
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        self.root.configure(background="#f4f6f8")
+        style.configure(".", background="#f4f6f8", foreground="#1f2933",
+                        font=("Segoe UI", 9))
+        style.configure("Title.TLabel", background="#f4f6f8",
+                        foreground="#172033", font=("Segoe UI", 20, "bold"))
+        style.configure("Subtitle.TLabel", background="#f4f6f8",
+                        foreground="#64748b", font=("Segoe UI", 9))
+        style.configure("Section.TLabel", background="#f4f6f8",
+                        foreground="#334155", font=("Segoe UI", 10, "bold"))
+        style.configure("Card.TFrame", background="#ffffff",
+                        borderwidth=1, relief="solid")
+        style.configure("Status.TLabel", background="#e8eef7",
+                        foreground="#334155", padding=(10, 7),
+                        font=("Segoe UI", 9))
+        style.configure("TButton", padding=(8, 4))
+        style.configure("TEntry", padding=(7, 5))
+        style.configure("TCombobox", padding=(6, 4))
+        style.configure("Primary.TButton", padding=(10, 6),
+                        font=("Segoe UI", 9, "bold"),
+                        background="#2563eb", foreground="#ffffff")
+        style.map("Primary.TButton",
+                  background=[("active", "#1d4ed8"), ("disabled", "#cbd5e1")],
+                  foreground=[("disabled", "#64748b")])
 
-        choose = ttk.Frame(outer)
+    def _build(self):
+        shell = ttk.Frame(self.root)
+        shell.pack(fill="both", expand=True)
+        self.canvas = tk.Canvas(
+            shell,
+            background="#f4f6f8",
+            borderwidth=0,
+            highlightthickness=0,
+            takefocus=True,
+        )
+        self.page_scrollbar = ttk.Scrollbar(
+            shell, orient="vertical", command=self.canvas.yview
+        )
+        self.canvas.configure(yscrollcommand=self.page_scrollbar.set)
+        self.page_scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+
+        outer = ttk.Frame(self.canvas, padding=14)
+        self._page_window = self.canvas.create_window(
+            (0, 0), window=outer, anchor="nw"
+        )
+        outer.bind("<Configure>", self._update_scroll_region)
+        self.canvas.bind("<Configure>", self._resize_page)
+
+        header = ttk.Frame(outer)
+        header.pack(fill="x", pady=(0, 12))
+        ttk.Label(header, text="BloxBot", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            header,
+            text="Project inspection • Reviewed changes • Backups before writing",
+            style="Subtitle.TLabel",
+        ).pack(anchor="w")
+
+        choose = ttk.Frame(outer, style="Card.TFrame", padding=10)
         choose.pack(fill="x")
+        ttk.Label(choose, text="Local project", style="Section.TLabel").pack(
+            anchor="w", pady=(0, 6)
+        )
         ttk.Entry(choose, textvariable=self.folder).pack(side="left", fill="x", expand=True)
         ttk.Button(choose, text="Choose folder…", command=self.choose_folder).pack(side="left", padx=(8, 0))
-        self.project_scan_button = ttk.Button(choose, text="Scan project", command=self.scan)
+        self.project_scan_button = ttk.Button(
+            choose, text="Scan project", command=self.scan, style="Primary.TButton"
+        )
         self.project_scan_button.pack(side="left", padx=(8, 0))
-        connection_row = ttk.Frame(outer)
-        connection_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
+
+        studio_card = ttk.Frame(outer, style="Card.TFrame", padding=8)
+        studio_card.pack(fill="x", pady=(8, 4))
+        ttk.Label(studio_card, text="Studio connection", style="Section.TLabel").pack(
+            anchor="w", pady=(0, 4)
+        )
+        ttk.Label(studio_card, textvariable=self.connection).pack(fill="x", anchor="w")
+        connection_row = ttk.Frame(studio_card)
+        connection_row.pack(fill="x", pady=(6, 0))
         self.sarif_export_button = ttk.Button(
             connection_row, text="Export SARIF", command=self.export_studio_sarif
         )
@@ -92,6 +178,7 @@ class BloxBotWindow:
         self.export_button.pack(side="right", padx=(6, 0))
         ttk.Button(connection_row, text="Load Studio scan", command=self.load_studio_scan).pack(side="right", padx=(6, 0))
         ttk.Button(connection_row, text="Refresh connection", command=self.refresh_connection).pack(side="right")
+
         project_export_row = ttk.Frame(outer)
         project_export_row.pack(fill="x", pady=(0, 4))
         ttk.Label(project_export_row, text="Latest local project scan:").pack(side="left")
@@ -100,30 +187,61 @@ class BloxBotWindow:
             state="disabled",
         )
         self.project_sarif_export_button.pack(side="right")
-        ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=8)
+        status_card = ttk.Frame(outer, style="Card.TFrame", padding=(2, 2))
+        status_card.pack(fill="x", pady=(4, 6))
+        ttk.Label(status_card, textvariable=self.status, style="Status.TLabel").pack(
+            fill="x"
+        )
+        self.scan_progress = ttk.Progressbar(status_card, mode="indeterminate")
 
-        output_frame = ttk.Frame(outer)
+        ttk.Label(outer, text="Scan results", style="Section.TLabel").pack(
+            anchor="w", pady=(4, 5)
+        )
+        output_card = ttk.Frame(outer, style="Card.TFrame", padding=2)
+        output_card.pack(fill="both", expand=True)
+        output_frame = ttk.Frame(output_card)
         output_frame.pack(fill="both", expand=True)
-        self.output = tk.Text(output_frame, wrap="word", height=10, state="disabled",
-                              font=("Consolas", 9), padx=8, pady=8)
+        self.output = tk.Text(
+            output_frame,
+            wrap="word",
+            height=8,
+            state="disabled",
+            font=("Consolas", 9),
+            background="#ffffff",
+            foreground="#1f2933",
+            selectbackground="#bfdbfe",
+            relief="flat",
+            borderwidth=0,
+            highlightthickness=0,
+            padx=10,
+            pady=9,
+        )
         output_scrollbar = ttk.Scrollbar(output_frame, orient="vertical", command=self.output.yview)
         self.output.configure(yscrollcommand=output_scrollbar.set)
         self.output.pack(side="left", fill="both", expand=True)
         output_scrollbar.pack(side="right", fill="y")
         ttk.Separator(outer).pack(fill="x", pady=10)
 
-        ttk.Label(outer, text="1. Select an existing script").pack(anchor="w")
+        ttk.Label(outer, text="1. Select an existing script", style="Section.TLabel").pack(anchor="w", pady=(6, 0))
         script_row = ttk.Frame(outer)
         script_row.pack(fill="x", pady=4)
         self.script_box = ttk.Combobox(script_row, textvariable=self.selected_script, state="readonly")
         self.script_box.pack(side="left", fill="x", expand=True)
         ttk.Button(script_row, text="Load script", command=self.load_script).pack(side="left", padx=6)
 
-        ttk.Label(outer, text="2. Create a new script (destination folder must already exist)").pack(anchor="w")
+        ttk.Label(
+            outer,
+            text="2. Create a new script",
+            style="Section.TLabel",
+        ).pack(anchor="w", pady=(4, 0))
         new_row = ttk.Frame(outer)
         new_row.pack(fill="x", pady=4)
         ttk.Entry(new_row, textvariable=self.new_script_path).pack(side="left", fill="x", expand=True)
-        ttk.Label(new_row, text="Relative path, e.g. ServerScriptService/New.server.lua").pack(side="left", padx=6)
+        ttk.Label(
+            outer,
+            text="Relative path; destination folder must already exist.",
+            style="Subtitle.TLabel",
+        ).pack(anchor="w")
         template_row = ttk.Frame(outer)
         template_row.pack(fill="x", pady=2)
         ttk.Label(template_row, text="Starter template:").pack(side="left")
@@ -138,8 +256,26 @@ class BloxBotWindow:
         ttk.Button(new_actions, text="Preview new script", command=self.preview_new).pack(side="left")
         ttk.Button(new_actions, text="Create approved script", command=self.create_new).pack(side="left", padx=6)
 
-        ttk.Label(outer, text="3. Proposed content (no file changes until approval)").pack(anchor="w")
-        self.proposal = tk.Text(outer, wrap="none", height=9, font=("Consolas", 9), padx=8, pady=8)
+        ttk.Label(
+            outer,
+            text="3. Proposed content — no file changes until approval",
+            style="Section.TLabel",
+        ).pack(anchor="w", pady=(6, 0))
+        self.proposal = tk.Text(
+            outer,
+            wrap="none",
+            height=7,
+            font=("Consolas", 9),
+            background="#ffffff",
+            foreground="#1f2933",
+            selectbackground="#bfdbfe",
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground="#d5dce5",
+            highlightcolor="#2563eb",
+            padx=9,
+            pady=8,
+        )
         self.proposal.pack(fill="both", expand=True, pady=4)
 
         action_row = ttk.Frame(outer)
@@ -148,9 +284,23 @@ class BloxBotWindow:
         ttk.Button(action_row, text="Apply approved change", command=self.apply_change).pack(side="left", padx=6)
         ttk.Button(action_row, text="Refresh backups", command=self.refresh_backups).pack(side="left")
 
-        ttk.Label(outer, text="4. Diff preview").pack(anchor="w")
-        self.diff_output = tk.Text(outer, wrap="none", height=8, state="disabled",
-                                   font=("Consolas", 9), padx=8, pady=8)
+        ttk.Label(outer, text="4. Diff preview", style="Section.TLabel").pack(anchor="w", pady=(6, 0))
+        self.diff_output = tk.Text(
+            outer,
+            wrap="none",
+            height=6,
+            state="disabled",
+            font=("Consolas", 9),
+            background="#ffffff",
+            foreground="#1f2933",
+            selectbackground="#bfdbfe",
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground="#d5dce5",
+            highlightcolor="#2563eb",
+            padx=9,
+            pady=8,
+        )
         self.diff_output.pack(fill="both", expand=True, pady=4)
 
         restore_row = ttk.Frame(outer)
@@ -164,6 +314,34 @@ class BloxBotWindow:
         footer.pack(fill="x", pady=(8, 0))
         ttk.Label(footer, text="BloxBot prototype • No Luau code is executed").pack(side="left")
         ttk.Button(footer, text="Close", command=self.close).pack(side="right")
+
+    def _update_scroll_region(self, _event=None):
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _resize_page(self, event):
+        self.canvas.itemconfigure(self._page_window, width=event.width)
+
+    def _scroll_content(self, units):
+        if units:
+            self.canvas.yview_scroll(units, "units")
+        return "break"
+
+    def _on_mousewheel(self, event):
+        if isinstance(event.widget, tk.Text):
+            return None
+        return self._scroll_content(_wheel_scroll_units(event.delta))
+
+    def _on_mousewheel_linux(self, event):
+        if isinstance(event.widget, tk.Text):
+            return None
+        units = -1 if event.num == 4 else 1
+        return self._scroll_content(units)
+
+    def _on_page_scroll(self, event, direction):
+        if isinstance(event.widget, tk.Text):
+            return None
+        self.canvas.yview_scroll(direction, "pages")
+        return "break"
 
 
     def _schedule_connection_check(self, delay_ms=3000):
@@ -617,6 +795,8 @@ class BloxBotWindow:
         self._project_scan_running = True
         self.project_scan_button.configure(state="disabled")
         self.status.set("Scanning scripts and preparing static review…")
+        self.scan_progress.pack(fill="x", padx=10, pady=(0, 8))
+        self.scan_progress.start(10)
         threading.Thread(
             target=self._run_project_scan,
             args=(root,),
@@ -644,6 +824,8 @@ class BloxBotWindow:
 
         self._project_scan_running = False
         self.project_scan_button.configure(state="normal")
+        self.scan_progress.stop()
+        self.scan_progress.pack_forget()
         if status == "error":
             messagebox.showerror("Could not scan folder", result)
             self.status.set("Scan failed.")
@@ -653,60 +835,7 @@ class BloxBotWindow:
     def _display_project_scan(self, result):
         self._last_project_scan = result
         self.project_sarif_export_button.configure(state="normal")
-        finding_counts = result.get("finding_counts", {})
-        lines = [
-            "PROJECT SCAN",
-            "=" * 50,
-            f"Folder: {result['root']}",
-            f"Luau scripts found: {result['script_count']}",
-            f"Source bytes read: {result.get('total_source_bytes', 0):,}",
-            f"Review warnings: {finding_counts.get('warning', 0)}",
-            f"Informational hints: {finding_counts.get('info', 0)}",
-            "",
-            "SCRIPTS",
-            "-" * 50,
-        ]
-        lines.extend(f"  • {name}" for name in result["scripts"] or ["No .lua or .luau files found."])
-
-        review_items = [
-            (report["path"], finding)
-            for report in result.get("analysis", [])
-            for finding in report.get("findings", [])
-        ]
-        lines.extend(["", "STATIC REVIEW HINTS", "-" * 50])
-        if not review_items:
-            lines.append("No automated review hints found.")
-        for path, finding in review_items[:100]:
-            lines.append(
-                f"  [{finding.get('severity', 'info').upper()}] "
-                f"{path}:{finding.get('line', '?')} — {finding.get('message', 'Review this script.')}"
-            )
-        omitted = max(0, len(review_items) - 100) + result.get("truncated_finding_count", 0)
-        if omitted:
-            lines.append(f"  {omitted} additional hint(s) not displayed.")
-
-        lines.extend(["", "EXACT DUPLICATES", "-" * 50])
-        for group in result["duplicate_groups"] or [["None found."]]:
-            lines.append("  • " + "  =  ".join(group))
-        if result["skipped_large_files"]:
-            lines.extend(["", "SKIPPED LARGE FILES", "-" * 50])
-            lines.extend(f"  • {name}" for name in result["skipped_large_files"])
-        if result["unreadable_files"]:
-            lines.extend(["", "UNREADABLE FILES", "-" * 50])
-            lines.extend(f"  • {name}" for name in result["unreadable_files"])
-        if result.get("scan_limit_reached"):
-            lines.extend([
-                "",
-                "SAFETY LIMIT REACHED",
-                f"Scan stopped at {result.get('scan_limits', {}).get('max_scripts', 0):,} scripts "
-                "or the total source-byte limit. More scripts may remain unscanned.",
-            ])
-        lines.extend([
-            "",
-            "Heuristic findings are review hints, not proof of defects or syntax errors.",
-            "Scanning is read-only; BloxBot did not execute or change project files.",
-        ])
-        self._write(self.output, "\n".join(lines))
+        self._write(self.output, format_project_scan(result))
         self.script_box["values"] = result["scripts"]
         self.status.set(f"Scan complete: {result['script_count']} script(s) found.")
         self.refresh_backups()
@@ -1019,7 +1148,16 @@ class BloxBotWindow:
 
 
 def main():
-    root = tk.Tk()
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        print(
+            "No se pudo iniciar la interfaz gráfica de BloxBot. "
+            "Repara Python incluyendo Tcl/Tk e IDLE. "
+            f"Detalle: {exc}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
     BloxBotWindow(root)
     root.mainloop()
 
