@@ -659,6 +659,7 @@ class BloxBotWindow:
             "=" * 50,
             f"Folder: {result['root']}",
             f"Luau scripts found: {result['script_count']}",
+            f"Source bytes read: {result.get('total_source_bytes', 0):,}",
             f"Review warnings: {finding_counts.get('warning', 0)}",
             f"Informational hints: {finding_counts.get('info', 0)}",
             "",
@@ -693,6 +694,13 @@ class BloxBotWindow:
         if result["unreadable_files"]:
             lines.extend(["", "UNREADABLE FILES", "-" * 50])
             lines.extend(f"  • {name}" for name in result["unreadable_files"])
+        if result.get("scan_limit_reached"):
+            lines.extend([
+                "",
+                "SAFETY LIMIT REACHED",
+                f"Scan stopped at {result.get('scan_limits', {}).get('max_scripts', 0):,} scripts "
+                "or the total source-byte limit. More scripts may remain unscanned.",
+            ])
         lines.extend([
             "",
             "Heuristic findings are review hints, not proof of defects or syntax errors.",
