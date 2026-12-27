@@ -100,6 +100,7 @@ local MAX_SCRIPTS = 500
 local MAX_SCRIPT_SOURCE_BYTES = 20000
 local MAX_TOTAL_SOURCE_BYTES = 2000000
 local MAX_CHUNK_BODY_BYTES = 48 * 1024
+local MAX_CHUNK_ITEMS = 80
 
 local running = false
 local connected = false
@@ -327,7 +328,7 @@ local function runReadOnlyScan()
                 candidate[index] = existing
             end
             table.insert(candidate, item)
-            if #encodeChunk(candidate) > MAX_CHUNK_BODY_BYTES then
+            if #candidate > MAX_CHUNK_ITEMS or #encodeChunk(candidate) > MAX_CHUNK_BODY_BYTES then
                 if #chunkItems == 0 then
                     error("One Explorer item is too large for the safe upload limit.")
                 end
