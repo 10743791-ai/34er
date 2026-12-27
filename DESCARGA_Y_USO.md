@@ -44,6 +44,8 @@ El botón **Proponer con Gemini** puede enviar la instrucción y el texto del sc
 
 Antes de cada solicitud, BloxBot muestra una confirmación. Solo se admiten scripts de hasta 64 KB. El código y la instrucción se envían a Google y podrían aplicarse límites o cargos de acuerdo con tu cuenta y las condiciones del proveedor. La respuesta solo reemplaza el texto del editor de propuesta. No se modifica ningún archivo hasta que revises las diferencias y apruebes el cambio. La salida de IA puede ser incorrecta: revísala y pruébala.
 
+Gemini se configura con una temperatura baja y una sola respuesta candidata para priorizar cambios mínimos y predecibles. El código existente que no se necesita modificar debe permanecer igual.
+
 ## Seguridad y límites
 
 BloxBot funciona en tu PC. El servicio escucha solo en `127.0.0.1`, no publica tu proyecto en internet, y el análisis de scripts es de solo lectura. Los cambios a archivos siguen requiriendo revisar la diferencia y confirmar. El plugin de Roblox Studio debe importarse manualmente y los análisis de Studio se inician con el botón correspondiente.

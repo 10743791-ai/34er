@@ -66,6 +66,11 @@ class GeminiClientTests(unittest.TestCase):
         self.assertEqual(request.get_header("X-goog-api-key"), "test-api-key")
         payload = json.loads(request.data.decode("utf-8"))
         self.assertIn("print('hello')", payload["contents"][0]["parts"][0]["text"])
+        self.assertIn("Preserve unrelated behavior", payload["contents"][0]["parts"][0]["text"])
+        generation = payload["generationConfig"]
+        self.assertEqual(generation["candidateCount"], 1)
+        self.assertEqual(generation["temperature"], 0.1)
+        self.assertEqual(generation["topP"], 0.9)
 
     def test_missing_key_fails_before_network_request(self):
         with patch("bloxbot_gemini.build_opener") as build_opener:

@@ -39,6 +39,8 @@ La ventana de escritorio está en español. **Proponer con Gemini** envía tu in
 
 Antes de enviar cada solicitud, BloxBot muestra una confirmación explícita. Solo se admiten scripts de hasta 64 KB. La clave se envía mediante un encabezado de autenticación y se mantiene en memoria; BloxBot no la guarda en disco. Google recibe el código y la instrucción, y podrían aplicarse límites o cargos según tu cuenta y las condiciones del proveedor.
 
+Las propuestas usan una temperatura baja y una sola respuesta candidata para priorizar cambios mínimos y predecibles. La solicitud exige conservar el código no relacionado y trata el contenido del script como datos, no como instrucciones.
+
 La respuesta solo reemplaza el contenido del editor de propuesta; no modifica archivos automáticamente. Revisa la diferencia y aprueba explícitamente cualquier cambio. La salida de IA puede ser incorrecta: revísala y pruébala.
 
 ## Requisitos
