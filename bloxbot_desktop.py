@@ -23,6 +23,10 @@ class BloxBotWindow:
         self.selected_script = tk.StringVar()
         self.selected_backup = tk.StringVar()
         self.reviewed_sha256 = None
+        self.new_script_path = tk.StringVar()
+        self.script_template = tk.StringVar(value="Server Script")
+        self.reviewed_new_path = None
+        self.reviewed_new_sha256 = None
         self._build()
 
     def _build(self):
@@ -212,23 +216,23 @@ class BloxBotWindow:
         templates = {
             "Server Script": (
                 "ServerScriptService/NewServer.server.lua",
-                "-- Server-side script\\nlocal Players = game:GetService(\"Players\")\\n\\n"
-                "Players.PlayerAdded:Connect(function(player)\\n"
-                "    print(player.Name .. \" joined the game\")\\n"
-                "end)\\n"
+                "-- Server-side script\nlocal Players = game:GetService(\"Players\")\n\n"
+                "Players.PlayerAdded:Connect(function(player)\n"
+                "    print(player.Name .. \" joined the game\")\n"
+                "end)\n"
             ),
             "LocalScript": (
                 "StarterPlayer/StarterPlayerScripts/NewClient.client.lua",
-                "-- Client-side LocalScript\\nlocal Players = game:GetService(\"Players\")\\n"
-                "local player = Players.LocalPlayer\\n\\n"
-                "print(\"Client ready for\", player.Name)\\n"
+                "-- Client-side LocalScript\nlocal Players = game:GetService(\"Players\")\n"
+                "local player = Players.LocalPlayer\n\n"
+                "print(\"Client ready for\", player.Name)\n"
             ),
             "ModuleScript": (
                 "ReplicatedStorage/Modules/NewModule.lua",
-                "-- Reusable ModuleScript\\nlocal NewModule = {}\\n\\n"
-                "function NewModule.hello()\\n"
-                "    print(\"Hello from NewModule\")\\n"
-                "end\\n\\nreturn NewModule\\n"
+                "-- Reusable ModuleScript\nlocal NewModule = {}\n\n"
+                "function NewModule.hello()\n"
+                "    print(\"Hello from NewModule\")\n"
+                "end\n\nreturn NewModule\n"
             ),
         }
         path, source = templates[self.script_template.get()]
