@@ -38,8 +38,16 @@ No necesitas instalar paquetes de Python ni introducir tarjeta bancaria. Python 
 - El iniciador comprueba Python y Tcl/Tk antes de abrir la ventana. Los errores y la salida de inicio se guardan en `%TEMP%\bloxbot-service.log`; puedes abrir esa ruta desde el Explorador pegándola en la barra de direcciones.
 - Si falta `app.py` o `bloxbot_desktop.py`, extrae de nuevo el ZIP completo en una carpeta nueva y ejecuta `INICIAR_BLOXBOT.bat` desde esa carpeta.
 
+## Propuestas opcionales con Gemini
+
+El botón **Proponer con Gemini** puede enviar la instrucción y el texto del script seleccionado a la API de Google Gemini. Necesitas una clave de API de Gemini en la variable de entorno `GEMINI_API_KEY`; de forma opcional, puedes definir el modelo con `GEMINI_MODEL` (el valor predeterminado es `gemini-2.5-flash`). Configura las variables antes de iniciar BloxBot. La clave se mantiene en memoria y se envía en un encabezado de autenticación; no se guarda en disco.
+
+Antes de cada solicitud, BloxBot muestra una confirmación. Solo se admiten scripts de hasta 64 KB. El código y la instrucción se envían a Google y podrían aplicarse límites o cargos de acuerdo con tu cuenta y las condiciones del proveedor. La respuesta solo reemplaza el texto del editor de propuesta. No se modifica ningún archivo hasta que revises las diferencias y apruebes el cambio. La salida de IA puede ser incorrecta: revísala y pruébala.
+
 ## Seguridad y límites
 
 BloxBot funciona en tu PC. El servicio escucha solo en `127.0.0.1`, no publica tu proyecto en internet, y el análisis de scripts es de solo lectura. Los cambios a archivos siguen requiriendo revisar la diferencia y confirmar. El plugin de Roblox Studio debe importarse manualmente y los análisis de Studio se inician con el botón correspondiente.
+
+Los análisis de Studio están limitados a 1.500 objetos del Explorer, 500 scripts, 32 KB por script y 2 MB de código fuente total. Los objetos que no sean scripts y excedan el límite de Explorer se omiten y se cuentan en el informe.
 
 El iniciador no instala Python, no instala Roblox Studio, no instala automáticamente el plugin y no convierte BloxBot en una aplicación EXE independiente. La ejecución en Windows y Roblox Studio debe probarse en el PC donde se vaya a utilizar.

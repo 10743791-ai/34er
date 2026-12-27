@@ -52,7 +52,7 @@ class BloxBotChangeTests(unittest.TestCase):
             return original_open(path, *args, **kwargs)
 
         with patch.object(Path, "open", new=larger_read):
-            with self.assertRaisesRegex(ValueError, "safety limit"):
+            with self.assertRaisesRegex(ValueError, "límite de seguridad"):
                 apply_proposal(
                     self.root, "main.luau", "print('new')\n", approved=True
                 )
@@ -78,6 +78,15 @@ class BloxBotChangeTests(unittest.TestCase):
         restore_backup(self.root, undo_backup_id, approved=True)
         self.assertEqual((self.root / "main.luau").read_text(), "print('new')\n")
 
+    def test_restore_recreates_a_missing_target(self):
+        result = apply_proposal(self.root, "main.luau", "print('new')\n", approved=True)
+        (self.root / "main.luau").unlink()
+
+        restored = restore_backup(self.root, result["backup_id"], approved=True)
+
+        self.assertEqual(restored, "main.luau")
+        self.assertEqual((self.root / "main.luau").read_text(), "print('old')\n")
+
     def test_rejects_path_traversal_windows_paths_and_non_luau(self):
         for path in ("../outside.lua", "C:/outside.lua", r"C:\outside.lua", "notes.txt"):
             with self.subTest(path=path):
@@ -88,7 +97,7 @@ class BloxBotChangeTests(unittest.TestCase):
         import hashlib
         reviewed = hashlib.sha256((self.root / "main.luau").read_bytes()).hexdigest()
         (self.root / "main.luau").write_text("changed elsewhere\n", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "changed after the diff was reviewed"):
+        with self.assertRaisesRegex(ValueError, "cambió después de revisar las diferencias"):
             apply_proposal(
                 self.root, "main.luau", "proposed\n",
                 approved=True, expected_original_sha256=reviewed
@@ -129,7 +138,7 @@ class BloxBotChangeTests(unittest.TestCase):
         backup_file = Path(result["backup_file"])
         backup_file.write_bytes(b"\xff\xfe\x00")
         before = (self.root / "main.luau").read_text(encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "not valid UTF-8"):
+        with self.assertRaisesRegex(ValueError, "no es texto UTF-8 válido"):
             restore_backup(self.root, result["backup_id"], approved=True)
         self.assertEqual((self.root / "main.luau").read_text(encoding="utf-8"), before)
 
@@ -151,7 +160,7 @@ class BloxBotChangeTests(unittest.TestCase):
             "bloxbot_changes._store_backup",
             side_effect=store_backup_then_edit,
         ):
-            with self.assertRaisesRegex(ValueError, "changed during restore"):
+            with self.assertRaisesRegex(ValueError, "destino cambió durante la restauración"):
                 restore_backup(self.root, result["backup_id"], approved=True)
 
         self.assertEqual(
@@ -169,7 +178,7 @@ class BloxBotChangeTests(unittest.TestCase):
         )
         before = (self.root / "main.luau").read_text(encoding="utf-8")
 
-        with self.assertRaisesRegex(ValueError, "integrity verification failed"):
+        with self.assertRaisesRegex(ValueError, "verificación de integridad"):
             restore_backup(self.root, result["backup_id"], approved=True)
 
         self.assertEqual(

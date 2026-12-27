@@ -27,25 +27,25 @@ RULES = (
         "dynamic-code",
         "warning",
         re.compile(r"\bloadstring\s*\("),
-        "Uses loadstring; review dynamic code execution and trust boundaries.",
+        "Usa loadstring: revisa qué código dinámico ejecuta y de dónde viene.",
     ),
     (
         "legacy-wait",
         "info",
-        re.compile(r"(?<![\w.])wait\s*\("),
-        "Uses wait(); consider task.wait() for modern scheduling.",
+        re.compile(r"(?<![\w.:])wait\s*\("),
+        "Usa wait(); es mejor task.wait().",
     ),
     (
         "legacy-spawn",
         "info",
-        re.compile(r"(?<![\w.])spawn\s*\("),
-        "Uses spawn(); consider task.spawn() where appropriate.",
+        re.compile(r"(?<![\w.:])spawn\s*\("),
+        "Usa spawn(); considera task.spawn().",
     ),
     (
         "legacy-delay",
         "info",
-        re.compile(r"(?<![\w.])delay\s*\("),
-        "Uses delay(); consider task.delay() where appropriate.",
+        re.compile(r"(?<![\w.:])delay\s*\("),
+        "Usa delay(); considera task.delay().",
     ),
 )
 
@@ -173,7 +173,7 @@ def _busy_loop_bodies(code_only):
 
 def analyze_source(path, class_name, source):
     if not isinstance(source, str):
-        raise ValueError("Source must be text.")
+        raise ValueError("El código fuente debe ser texto.")
     encoded = source.encode("utf-8")
     findings = []
     findings_truncated = 0
@@ -194,7 +194,7 @@ def analyze_source(path, class_name, source):
             "code": "empty-script",
             "severity": "info",
             "line": 1,
-            "message": "Script is empty.",
+            "message": "El script está vacío.",
         })
 
     for line_number, code_line in enumerate(code_lines, start=1):
@@ -212,7 +212,7 @@ def analyze_source(path, class_name, source):
                 "code": "todo-marker",
                 "severity": "info",
                 "line": line_number,
-                "message": "Contains a TODO/FIXME/HACK marker that may need attention.",
+                "message": "Tiene una marca TODO/FIXME/HACK pendiente.",
             })
 
     newline_offsets = [index for index, char in enumerate(code_only) if char == "\n"]
@@ -224,7 +224,7 @@ def analyze_source(path, class_name, source):
                 "code": "possible-busy-loop",
                 "severity": "warning",
                 "line": loop_line_number,
-                "message": "Infinite loop has no obvious yield; review to avoid freezing or high CPU use.",
+                "message": "Bucle infinito sin pausa visible: puede congelar el juego o saturar la CPU.",
             })
 
     return {

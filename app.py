@@ -304,6 +304,9 @@ class Handler(BaseHTTPRequestHandler):
                 "place_id": _validate_id(data.get("place_id"), "place_id"),
                 "game_id": _validate_id(data.get("game_id"), "game_id"),
                 "place_version": _validate_id(data.get("place_version"), "place_version"),
+                "omitted_instance_count": _validate_id(
+                    data.get("omitted_instance_count"), "omitted_instance_count"
+                ) or 0,
             }
         except RequestError as exc:
             self._send(exc.status, {"error": exc.error})

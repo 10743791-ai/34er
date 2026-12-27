@@ -22,10 +22,10 @@ class ProjectScanFormatterTests(unittest.TestCase):
             "skipped_large_files": [],
             "unreadable_files": [],
         })
-        self.assertIn("Luau scripts found: 0", text)
-        self.assertIn("No .lua or .luau files found.", text)
-        self.assertIn("No automated review hints found.", text)
-        self.assertIn("Scanning is read-only", text)
+        self.assertIn("Scripts Luau encontrados: 0", text)
+        self.assertIn("No se encontraron archivos .lua o .luau.", text)
+        self.assertIn("No se encontraron avisos automáticos.", text)
+        self.assertIn("El análisis es de solo lectura", text)
 
     def test_project_formatter_limits_displayed_hints(self):
         analysis = [{
@@ -57,8 +57,8 @@ class ProjectScanFormatterTests(unittest.TestCase):
         })
         self.assertIn("[WARNING] ServerScriptService.Main:12", text)
         self.assertIn("Review this loop.", text)
-        self.assertIn("Source bytes read: 12", text)
-        self.assertIn("SAFETY LIMIT REACHED", text)
+        self.assertIn("Bytes de código leídos: 12", text)
+        self.assertIn("LÍMITE DE SEGURIDAD ALCANZADO", text)
 
 
 if __name__ == "__main__":

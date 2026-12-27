@@ -1,4 +1,5 @@
 """Regression tests for scan, diff, host-check and newline defects."""
+import json
 import threading
 import unittest
 from http.client import HTTPConnection
@@ -30,6 +31,9 @@ class AnalysisRegressionTests(unittest.TestCase):
 
     def test_backtick_string_does_not_hide_later_code(self):
         self.assertIn(("dynamic-code", 2), codes("print(`don't`)\nloadstring(x)()\n"))
+
+    def test_methods_named_like_globals_are_not_legacy_calls(self):
+        self.assertEqual(codes("tween:delay(1)\nobj:spawn()\nsignal:wait()\n"), [])
 
 
 class ScanDiffRegressionTests(unittest.TestCase):
@@ -83,6 +87,25 @@ class HostAndNewlineRegressionTests(unittest.TestCase):
             headers={"Content-Type": "application/json"},
         )
         self.assertEqual(response.status, 403)
+
+    def test_omitted_object_count_reaches_the_report(self):
+        started = json.loads(self.request(
+            "POST",
+            "localhost",
+            path="/studio/scan/start",
+            body=json.dumps({"omitted_instance_count": 7}),
+            headers={"Content-Type": "application/json"},
+        ).read())
+        auth = {"scan_id": started["scan_id"], "token": started["token"]}
+        self.request(
+            "POST",
+            "localhost",
+            path="/studio/scan/complete",
+            body=json.dumps(auth),
+            headers={"Content-Type": "application/json"},
+        )
+        report = json.loads(self.request("GET", "localhost", path="/studio/scan/latest").read())
+        self.assertEqual(report["metadata"]["omitted_instance_count"], 7)
 
     def test_crlf_files_keep_crlf(self):
         self.assertEqual(

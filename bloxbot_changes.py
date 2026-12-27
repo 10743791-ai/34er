@@ -19,7 +19,7 @@ MAX_MANIFEST_BYTES = 16_384
 def _project_root(root):
     root = Path(root).expanduser().resolve(strict=True)
     if not root.is_dir():
-        raise ValueError("Project path must be a folder.")
+        raise ValueError("La ruta del proyecto debe ser una carpeta.")
     return root
 
 
@@ -36,21 +36,21 @@ def _safe_target(root, relative_path):
         or any(part in {"", ".", ".."} for part in candidate.parts)
         or any(part == ".." for part in windows_candidate.parts)
     ):
-        raise ValueError("Choose a relative file path inside the project.")
+        raise ValueError("Elige una ruta relativa dentro del proyecto.")
     if candidate.suffix.lower() not in ALLOWED_EXTENSIONS:
-        raise ValueError("Only .lua and .luau files can be changed.")
+        raise ValueError("Solo se pueden cambiar archivos .lua y .luau.")
 
     target = (root / candidate).resolve(strict=False)
     try:
         target.relative_to(root)
     except ValueError:
-        raise ValueError("The target must stay inside the selected project.") from None
+        raise ValueError("El archivo debe permanecer dentro del proyecto seleccionado.") from None
 
     current = root
     for part in candidate.parts:
         current = current / part
         if current.is_symlink():
-            raise ValueError("Symbolic links are not allowed as edit targets.")
+            raise ValueError("No se permiten enlaces simbólicos como destino de edición.")
     return target, candidate.as_posix()
 
 
@@ -63,7 +63,7 @@ def _read_limited(path, limit, description):
     with Path(path).open("rb") as handle:
         content = handle.read(limit + 1)
     if len(content) > limit:
-        raise ValueError(f"{description} exceeds the {limit:,}-byte safety limit.")
+        raise ValueError(f"{description} supera el límite de seguridad de {limit:,} bytes.")
     return content
 
 
@@ -97,7 +97,7 @@ def _atomic_write(target, content):
 def _store_backup(root, relative, content):
     backup_base = root / BACKUP_DIR
     if backup_base.is_symlink():
-        raise ValueError("The backup folder cannot be a symbolic link.")
+        raise ValueError("La carpeta de copias no puede ser un enlace simbólico.")
     backup_base.mkdir(exist_ok=True)
     backup_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
     backup_dir = backup_base / backup_id
@@ -109,9 +109,9 @@ def _store_backup(root, relative, content):
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        digest = _sha256(_read_limited(backup_file, MAX_FILE_BYTES, "Backup"))
+        digest = _sha256(_read_limited(backup_file, MAX_FILE_BYTES, "La copia de seguridad"))
         if digest != _sha256(content):
-            raise OSError("Backup verification failed.")
+            raise OSError("No se pudo verificar la copia de seguridad.")
 
         manifest = {
             "format": 1,
@@ -151,38 +151,38 @@ def make_diff(relative_path, original, proposed):
 def preview_new_script(root, relative_path, proposed_text):
     """Validate and show a diff for a script that does not exist yet."""
     if not isinstance(proposed_text, str):
-        raise ValueError("Proposed content must be text.")
+        raise ValueError("El contenido propuesto debe ser texto.")
     content = proposed_text.encode("utf-8")
     if len(content) > MAX_FILE_BYTES:
-        raise ValueError("The proposed file exceeds the 1 MB safety limit.")
+        raise ValueError("El archivo propuesto supera el límite de seguridad de 1 MB.")
     root = _project_root(root)
     target, relative = _safe_target(root, relative_path)
     if not target.parent.is_dir():
-        raise ValueError("The destination folder must already exist inside the project.")
+        raise ValueError("La carpeta de destino debe existir dentro del proyecto.")
     if target.exists():
-        raise FileExistsError("A file already exists at this path. BloxBot will not overwrite it.")
+        raise FileExistsError("Ya existe un archivo en esta ruta. BloxBot no lo sobrescribirá.")
     diff = "".join(difflib.unified_diff([], proposed_text.splitlines(keepends=True),
         fromfile="/dev/null", tofile=f"b/{relative}"))
-    return {"target": relative, "diff": diff or "The new file is empty."}
+    return {"target": relative, "diff": diff or "El archivo nuevo está vacío."}
 
 
 def create_script(root, relative_path, proposed_text, approved=False, expected_proposed_sha256=None):
     """Create a new Luau file only after approval; never overwrite an existing path."""
     if approved is not True:
-        raise PermissionError("Explicit approval is required before creating a script.")
+        raise PermissionError("Se requiere aprobación explícita para crear un script.")
     if not isinstance(proposed_text, str):
-        raise ValueError("Proposed content must be text.")
+        raise ValueError("El contenido propuesto debe ser texto.")
     content = proposed_text.encode("utf-8")
     if len(content) > MAX_FILE_BYTES:
-        raise ValueError("The proposed file exceeds the 1 MB safety limit.")
+        raise ValueError("El archivo propuesto supera el límite de seguridad de 1 MB.")
     proposed_hash = _sha256(content)
     if expected_proposed_sha256 is not None and proposed_hash != expected_proposed_sha256:
-        raise ValueError("The proposed content changed after review. Preview it again before approving.")
+        raise ValueError("El contenido propuesto cambió después de revisarlo. Previsualízalo antes de aprobar.")
 
     root = _project_root(root)
     target, relative = _safe_target(root, relative_path)
     if not target.parent.is_dir():
-        raise ValueError("The destination folder must already exist inside the project.")
+        raise ValueError("La carpeta de destino debe existir dentro del proyecto.")
 
     created = False
     try:
@@ -191,11 +191,11 @@ def create_script(root, relative_path, proposed_text, approved=False, expected_p
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        saved_hash = _sha256(_read_limited(target, MAX_FILE_BYTES, "Saved file"))
+        saved_hash = _sha256(_read_limited(target, MAX_FILE_BYTES, "El archivo guardado"))
         if saved_hash != proposed_hash:
-            raise OSError("Created file verification failed.")
+            raise OSError("No se pudo verificar el archivo creado.")
     except FileExistsError:
-        raise FileExistsError("A file already exists at this path. BloxBot will not overwrite it.") from None
+        raise FileExistsError("Ya existe un archivo en esta ruta. BloxBot no lo sobrescribirá.") from None
     except Exception:
         if created:
             target.unlink(missing_ok=True)
@@ -206,27 +206,27 @@ def create_script(root, relative_path, proposed_text, approved=False, expected_p
 def apply_proposal(root, relative_path, proposed_text, approved=False, expected_original_sha256=None):
     """Back up, then atomically replace an existing file after approval."""
     if approved is not True:
-        raise PermissionError("Explicit approval is required before writing.")
+        raise PermissionError("Se requiere aprobación explícita antes de escribir.")
     if not isinstance(proposed_text, str):
-        raise ValueError("Proposed content must be text.")
+        raise ValueError("El contenido propuesto debe ser texto.")
     proposed_bytes = proposed_text.encode("utf-8")
     if len(proposed_bytes) > MAX_FILE_BYTES:
-        raise ValueError("The proposed file exceeds the 1 MB safety limit.")
+        raise ValueError("El archivo propuesto supera el límite de seguridad de 1 MB.")
 
     root = _project_root(root)
     target, relative = _safe_target(root, relative_path)
     if not target.is_file():
-        raise ValueError("The target file must already exist. Create it manually for now.")
-    original_bytes = _read_limited(target, MAX_FILE_BYTES, "The existing file")
+        raise ValueError("El archivo de destino debe existir. Créalo manualmente primero.")
+    original_bytes = _read_limited(target, MAX_FILE_BYTES, "El archivo existente")
     original_hash = _sha256(original_bytes)
     if expected_original_sha256 is not None and original_hash != expected_original_sha256:
-        raise ValueError("The file changed after the diff was reviewed. Preview the diff again before approving.")
+        raise ValueError("El archivo cambió después de revisar las diferencias. Vuelve a previsualizarlas antes de aprobar.")
     try:
         original_text = original_bytes.decode("utf-8")
     except UnicodeDecodeError:
-        raise ValueError("The target file is not valid UTF-8 text.") from None
+        raise ValueError("El archivo de destino no es texto UTF-8 válido.") from None
     if original_text == proposed_text:
-        raise ValueError("There are no changes to apply.")
+        raise ValueError("No hay cambios que aplicar.")
 
     backup_id, backup_file = _store_backup(root, relative, original_bytes)
     temporary = None
@@ -235,22 +235,22 @@ def apply_proposal(root, relative_path, proposed_text, approved=False, expected_
         temporary = _write_temp(target, proposed_bytes)
 
         # Detect a concurrent edit made while the backup/temp file was prepared.
-        if _sha256(_read_limited(target, MAX_FILE_BYTES, "Current target")) != original_hash:
-            raise ValueError("The file changed during approval. Review the diff again before applying.")
+        if _sha256(_read_limited(target, MAX_FILE_BYTES, "El archivo actual")) != original_hash:
+            raise ValueError("El archivo cambió durante la aprobación. Revisa otra vez las diferencias.")
 
         os.replace(temporary, target)
         replaced = True
-        saved_hash = _sha256(_read_limited(target, MAX_FILE_BYTES, "Saved file"))
+        saved_hash = _sha256(_read_limited(target, MAX_FILE_BYTES, "El archivo guardado"))
         if saved_hash != _sha256(proposed_bytes):
-            raise OSError("Saved content verification failed.")
+            raise OSError("No se pudo verificar el contenido guardado.")
     except Exception:
         if replaced:
             try:
                 _atomic_write(target, original_bytes)
             except OSError as rollback_error:
                 raise OSError(
-                    "The write failed and automatic rollback also failed. "
-                    f"The verified original is preserved at: {backup_file}"
+                    "Falló la escritura y también la restauración automática. "
+                    f"El original verificado se conserva en: {backup_file}"
                 ) from rollback_error
         raise
     finally:
@@ -269,7 +269,7 @@ def list_backups(root):
     root = _project_root(root)
     folder = root / BACKUP_DIR
     if folder.is_symlink():
-        raise ValueError("The backup folder cannot be a symbolic link.")
+        raise ValueError("La carpeta de copias no puede ser un enlace simbólico.")
     if not folder.is_dir():
         return []
     return sorted(
@@ -282,7 +282,7 @@ def list_backups(root):
 def restore_backup(root, backup_id, approved=False):
     """Restore a verified backup, first preserving the current file for undo."""
     if approved is not True:
-        raise PermissionError("Explicit approval is required before restoring.")
+        raise PermissionError("Se requiere aprobación explícita antes de restaurar.")
     root = _project_root(root)
 
     windows_backup_id = PureWindowsPath(str(backup_id))
@@ -295,27 +295,27 @@ def restore_backup(root, backup_id, approved=False):
         or windows_backup_id.is_absolute()
         or backup_id in {".", ".."}
     ):
-        raise ValueError("Invalid backup selection.")
+        raise ValueError("La copia seleccionada no es válida.")
 
     backup_base = root / BACKUP_DIR
     if backup_base.is_symlink():
-        raise ValueError("The backup folder cannot be a symbolic link.")
+        raise ValueError("La carpeta de copias no puede ser un enlace simbólico.")
     backup_root = backup_base.resolve(strict=True)
     try:
         backup_root.relative_to(root)
     except ValueError:
-        raise ValueError("Backup folder must remain inside the project.") from None
+        raise ValueError("La carpeta de copias debe permanecer dentro del proyecto.") from None
 
     backup_candidate = backup_root / backup_id
     if backup_candidate.is_symlink():
-        raise ValueError("A backup selection cannot be a symbolic link.")
+        raise ValueError("La copia seleccionada no puede ser un enlace simbólico.")
     backup_dir = backup_candidate.resolve(strict=True)
     try:
         backup_dir.relative_to(backup_root)
     except ValueError:
-        raise ValueError("Backup must belong to this project.") from None
+        raise ValueError("La copia debe pertenecer a este proyecto.") from None
     if not backup_dir.is_dir():
-        raise ValueError("Selected backup is not a folder.")
+        raise ValueError("La copia seleccionada no es una carpeta.")
 
     files = [
         path for path in backup_dir.rglob("*")
@@ -324,36 +324,36 @@ def restore_backup(root, backup_id, approved=False):
         and path.name != BACKUP_MANIFEST
     ]
     if len(files) != 1:
-        raise ValueError("Backup is incomplete or ambiguous.")
+        raise ValueError("La copia está incompleta o contiene archivos ambiguos.")
     backup_file = files[0]
     manifest_path = backup_dir / BACKUP_MANIFEST
     if manifest_path.is_symlink():
-        raise ValueError("Backup integrity manifest cannot be a symbolic link.")
+        raise ValueError("El manifiesto de integridad no puede ser un enlace simbólico.")
     current = backup_dir
     for part in backup_file.relative_to(backup_dir).parts:
         current = current / part
         if current.is_symlink():
-            raise ValueError("Symbolic links are not allowed inside backups.")
+            raise ValueError("No se permiten enlaces simbólicos dentro de las copias.")
 
     relative = backup_file.relative_to(backup_dir).as_posix()
     target, _ = _safe_target(root, relative)
     if backup_file.stat().st_size > MAX_FILE_BYTES:
-        raise ValueError("Selected backup exceeds the 1 MB safety limit.")
+        raise ValueError("La copia seleccionada supera el límite de seguridad de 1 MB.")
 
-    restore_bytes = _read_limited(backup_file, MAX_FILE_BYTES, "Selected backup")
+    restore_bytes = _read_limited(backup_file, MAX_FILE_BYTES, "La copia seleccionada")
     try:
         restore_bytes.decode("utf-8")
     except UnicodeDecodeError:
-        raise ValueError("Selected backup is not valid UTF-8 text.") from None
+        raise ValueError("La copia seleccionada no es texto UTF-8 válido.") from None
 
     # New backups carry a persistent checksum manifest. Older backups remain
     # restorable for compatibility, but cannot provide post-creation integrity
     # verification because earlier versions did not save a checksum.
     if manifest_path.exists():
         try:
-            manifest = json.loads(_read_limited(manifest_path, MAX_MANIFEST_BYTES, "Backup integrity manifest").decode("utf-8"))
+            manifest = json.loads(_read_limited(manifest_path, MAX_MANIFEST_BYTES, "El manifiesto de integridad").decode("utf-8"))
         except (OSError, ValueError, json.JSONDecodeError):
-            raise ValueError("Backup integrity manifest is missing or invalid.") from None
+            raise ValueError("Falta el manifiesto de integridad o no es válido.") from None
         expected_path = backup_file.relative_to(backup_dir).as_posix()
         if (
             not isinstance(manifest, dict)
@@ -363,18 +363,18 @@ def restore_backup(root, backup_id, approved=False):
             or not isinstance(manifest.get("sha256"), str)
             or manifest.get("sha256") != _sha256(restore_bytes)
         ):
-            raise ValueError("Backup integrity verification failed; the backup may have been modified.")
+            raise ValueError("Falló la verificación de integridad; la copia podría haberse modificado.")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     current_bytes = None
     if target.exists():
         if target.is_symlink() or not target.is_file():
-            raise ValueError("Restore target is not a regular file.")
-        current_bytes = _read_limited(target, MAX_FILE_BYTES, "Current target")
+            raise ValueError("El destino de restauración no es un archivo normal.")
+        current_bytes = _read_limited(target, MAX_FILE_BYTES, "El archivo actual")
         try:
             current_bytes.decode("utf-8")
         except UnicodeDecodeError:
-            raise ValueError("Current target is not valid UTF-8 text.") from None
+            raise ValueError("El archivo actual no es texto UTF-8 válido.") from None
 
     # Every restore is itself reversible: preserve the file being replaced.
     # Compare the target again immediately before replacement so a concurrent
@@ -391,33 +391,33 @@ def restore_backup(root, backup_id, approved=False):
         if current_hash is None:
             if target.exists() or target.is_symlink():
                 raise ValueError(
-                    "A file appeared at the restore target. Nothing was overwritten; review it first."
+                    "Apareció un archivo en el destino. No se sobrescribió; revísalo primero."
                 )
         else:
             try:
-                latest_bytes = _read_limited(target, MAX_FILE_BYTES, "Current target")
+                latest_bytes = _read_limited(target, MAX_FILE_BYTES, "El archivo actual")
             except OSError:
                 raise ValueError(
-                    "The restore target changed or disappeared during restore. Review it first."
+                    "El destino cambió o desapareció durante la restauración. Revísalo primero."
                 ) from None
             if _sha256(latest_bytes) != current_hash:
                 raise ValueError(
-                    "The restore target changed during restore. Nothing was overwritten; review it first."
+                    "El destino cambió durante la restauración. No se sobrescribió; revísalo primero."
                 )
 
         os.replace(temporary, target)
         temporary = None
         replaced = True
-        if _sha256(_read_limited(target, MAX_FILE_BYTES, "Restored file")) != _sha256(restore_bytes):
-            raise OSError("Restored content verification failed.")
+        if _sha256(_read_limited(target, MAX_FILE_BYTES, "El archivo restaurado")) != _sha256(restore_bytes):
+            raise OSError("No se pudo verificar el contenido restaurado.")
     except Exception as restore_error:
         if replaced and current_bytes is not None:
             try:
                 _atomic_write(target, current_bytes)
             except OSError as rollback_error:
                 raise OSError(
-                    "The restore failed and automatic rollback also failed. "
-                    f"The pre-restore copy is preserved at: {undo_backup_file}"
+                    "Falló la restauración y también la reversión automática. "
+                    f"La copia previa se conserva en: {undo_backup_file}"
                 ) from rollback_error
         raise restore_error
     finally:

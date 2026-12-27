@@ -1,74 +1,76 @@
-# BloxBot roadmap
+# Hoja de ruta de BloxBot
 
-BloxBot remains a local Windows companion prototype. Completed code is not considered verified on the user's PC until it is exercised in Windows and Roblox Studio.
+BloxBot sigue siendo un prototipo de asistente local para Windows. El código terminado no se considera verificado en el PC del usuario hasta probarlo en Windows y Roblox Studio.
 
-## Milestone 0 — local connection
+## Hito 0 — conexión local
 
-- [x] Local companion binds only to 127.0.0.1:8765.
-- [x] Health and heartbeat endpoints with strict JSON, content-type, and request-size validation.
-- [x] Heartbeat age is measured with a monotonic clock and expires after 25 seconds.
-- [x] Studio plugin reports connection transitions and retries with bounded backoff.
-- [x] Ignore late heartbeat responses from previous connection attempts and cancel active scans on disconnect.
-- [x] Unit tests cover API validation and connection expiry.
-- [x] Add bounded analysis caches for low-memory PCs.
-- [x] Extract project scan formatting from the Tkinter controller.
-- [ ] Continue modular extraction of desktop network/export workers.
-- [ ] Verify localhost permission prompts and plugin behavior on the user's Windows PC.
+- [x] El servicio local escucha únicamente en `127.0.0.1:8765`.
+- [x] Endpoints de salud y heartbeat con validación estricta de JSON, tipo de contenido y tamaño de solicitud.
+- [x] La antigüedad del heartbeat se mide con un reloj monotónico y vence después de 25 segundos.
+- [x] El plugin de Studio informa los cambios de conexión y reintenta con esperas limitadas.
+- [x] Se ignoran respuestas tardías de intentos de conexión previos y se cancelan análisis activos al desconectar.
+- [x] Las pruebas unitarias cubren la validación de la API y el vencimiento de la conexión.
+- [x] Se añadieron cachés de análisis acotadas para equipos con poca memoria.
+- [x] El formato del análisis local se separó del controlador Tkinter.
+- [ ] Continuar separando los trabajadores de red y exportación de la aplicación de escritorio.
+- [ ] Verificar en el PC Windows del usuario los permisos de localhost y el comportamiento del plugin.
 
-## Milestone 1 — read-only project inspection
+## Hito 1 — inspección de proyectos en solo lectura
 
-- [x] User explicitly chooses a project folder.
-- [x] Inventory .lua and .luau files.
-- [x] Detect exact duplicate files by SHA-256.
-- [x] Prune hidden folders and common dependency folders; skip symbolic links.
-- [x] Report oversized and unreadable files.
-- [x] Provide a lightweight desktop folder picker and read-only scan results.
-- [x] Run offline static review hints on local UTF-8 scripts and show line-numbered findings in the desktop app.
-- [x] Export local project findings to SARIF 2.1.0 with relative paths only and no source code or absolute project root.
-- [x] Ignore comments and quoted/long-bracket strings when checking code-pattern heuristics; keep TODO/FIXME/HACK detection limited to comments.
-- [ ] Add project-specific local memory.
+- [x] El usuario elige explícitamente una carpeta del proyecto.
+- [x] Inventario de archivos `.lua` y `.luau`.
+- [x] Detección de archivos exactamente duplicados mediante SHA-256.
+- [x] Omisión de carpetas ocultas y dependencias habituales; se ignoran enlaces simbólicos.
+- [x] Avisos para archivos demasiado grandes o ilegibles.
+- [x] Selector de carpetas y resultados de análisis de solo lectura en la aplicación de escritorio.
+- [x] Avisos heurísticos de revisión estática sobre scripts locales UTF-8 con números de línea.
+- [x] Exportación SARIF 2.1.0 de hallazgos locales con rutas relativas, sin código fuente ni ruta absoluta del proyecto.
+- [x] Se omiten comentarios y cadenas entre comillas o con corchetes largos al comprobar heurísticas de código; las marcas TODO/FIXME/HACK solo se detectan en comentarios.
+- [ ] Añadir memoria local específica del proyecto.
 
-## Milestone 2 — controlled file changes
+## Hito 2 — cambios de archivos controlados
 
-- [x] Draft changes without writing them.
-- [x] Display a unified diff.
-- [x] Require the exact reviewed script, original file hash, and proposal hash to remain unchanged before applying.
-- [x] Require explicit approval for edits, new script creation, and restores.
-- [x] Create new .lua and .luau files without overwriting existing paths.
-- [x] Use temporary files and atomic replacement for edits/restores.
-- [x] Verify backups and saved content with SHA-256.
-- [x] Persist backup SHA-256 manifests and verify them before restoring new-format backups.
-- [x] Bound actual disk reads to the 1 MB limit even when a file grows after its initial size check.
-- [x] Preserve the current file before restoring an older backup, so restores can also be undone.
-- [x] Test stale previews, path traversal, backup integrity, and reversible restores.
-- [ ] Verify the complete workflow on the user's Windows PC with a disposable test project.
+- [x] Preparación de cambios sin escribir archivos.
+- [x] Vista de diferencias unificada.
+- [x] Se exige que el script revisado exacto, el hash del archivo original y el hash de la propuesta sigan intactos antes de aplicar.
+- [x] Aprobación explícita para editar, crear scripts y restaurar copias.
+- [x] Creación de archivos `.lua` y `.luau` sin sobrescribir rutas existentes.
+- [x] Archivos temporales y reemplazo atómico al editar o restaurar.
+- [x] Verificación de copias y contenido guardado con SHA-256.
+- [x] Manifiestos SHA-256 persistentes para copias nuevas, verificados antes de restaurar.
+- [x] Lecturas de disco reales limitadas a 1 MB incluso si el archivo crece tras comprobar su tamaño.
+- [x] Se guarda el archivo actual antes de restaurar una copia anterior para permitir deshacer la restauración.
+- [x] Pruebas de vistas previas obsoletas, traversal de rutas, integridad de copias y restauraciones reversibles.
+- [ ] Verificar el flujo completo en el PC Windows del usuario con un proyecto desechable.
 
-## Milestone 3 — read-only Studio inspection
+## Hito 3 — inspección de Studio en solo lectura
 
-- [x] Add a dockable Studio panel.
-- [x] Require the user to click **Scan Explorer + scripts** before collecting project data.
-- [x] Read Explorer instance names, paths, class names, and script source through ScriptEditorService.
-- [x] Upload in bounded, authenticated chunks with strict item/source limits and cancellation.
-- [x] Analyse locally without executing Luau; report heuristic hints, hashes, and exact duplicate sources.
-- [x] Discard raw script source after analysis and keep only the latest report in memory.
-- [x] Display the latest scan in the Windows desktop window.
-- [x] Allow an explicit, privacy-sanitized JSON export of the latest Studio report.
-- [x] Export static review findings in SARIF 2.1.0 without raw script source or authentication tokens.
-- [x] Compare consecutive scans using in-memory script paths and SHA-256 fingerprints only.
-- [ ] Verify the complete scan on the user's Windows PC and Roblox Studio.
-- [ ] Improve analysis with a real Luau parser before claiming syntax diagnostics.
+- [x] Panel acoplable de Studio.
+- [x] El usuario debe pulsar **Analizar Explorer y scripts** para recopilar datos del proyecto.
+- [x] Lectura de nombres, rutas, clases de objetos del Explorer y código fuente mediante `ScriptEditorService`.
+- [x] Envío en bloques limitados y autenticados, con límites de elementos y código fuente y opción de cancelación.
+- [x] Análisis local sin ejecutar Luau; incluye avisos heurísticos, hashes y duplicados exactos.
+- [x] Se descarta el código fuente tras el análisis y se conserva solo el informe más reciente en memoria.
+- [x] La ventana de Windows muestra el último análisis de Studio.
+- [x] Exportación JSON explícita y saneada en cuanto a privacidad del último informe de Studio.
+- [x] Exportación SARIF 2.1.0 de hallazgos estáticos sin código fuente ni tokens de autenticación.
+- [x] Comparación de análisis consecutivos usando solo rutas y huellas SHA-256 en memoria.
+- [x] El análisis se limita a los servicios del proyecto; cuenta los objetos no relacionados con scripts omitidos.
+- [ ] Verificar el análisis completo en el PC Windows del usuario y Roblox Studio.
+- [ ] Mejorar el análisis con un parser Luau real antes de afirmar que se diagnostica sintaxis.
 
-## Milestone 4 — optional AI and Discord integration
+## Hito 4 — IA y Discord opcionales
 
-- [ ] Add optional AI planning; the basic app must continue to work without a paid API.
-- [ ] Add project memory with user-controlled storage and reset.
-- [ ] Keep Discord integration isolated and preserve the old Discord bot's existing commands.
-- [ ] Add notifications after the local workflow is stable.
+- [x] Propuestas opcionales de cambios de scripts mediante la API de Google Gemini; el resto de la aplicación funciona sin configurar IA.
+- [x] Consentimiento explícito por solicitud, límite de tamaño de script, clave en memoria y flujo de revisión/aprobación antes de escribir.
+- [ ] Añadir memoria de proyecto con almacenamiento y reinicio controlados por el usuario.
+- [ ] Mantener la integración de Discord aislada y preservar los comandos existentes del antiguo bot.
+- [ ] Añadir notificaciones cuando el flujo local sea estable.
 
-## Automated checks and acceptance
+## Comprobaciones automáticas y aceptación
 
-- [x] GitHub Actions workflow compiles Python files and runs unit tests on Python 3.10, 3.11, and 3.12 for pushes to any branch, pull requests targeting main, and manual dispatch.
-- [x] Confirm the GitHub Actions run completes successfully for the current code on Python 3.10, 3.11, and 3.12.
-- [ ] Verify the full app and plugin together on Windows and Roblox Studio.
+- [x] GitHub Actions compila los archivos Python y ejecuta pruebas unitarias con Python 3.10, 3.11 y 3.12 en pushes a cualquier rama, pull requests hacia `main` y ejecución manual.
+- [ ] Confirmar que las acciones de GitHub pasan con estos cambios en Python 3.10, 3.11 y 3.12.
+- [ ] Verificar la aplicación y el plugin juntos en Windows y Roblox Studio.
 
-The Studio plugin sends heartbeat and basic experience metadata. When the user explicitly starts a scan, it reads Explorer names/paths/classes and script source for local analysis; it does not read player data or modify the place. Remote editing through Studio remains disabled. The old Discord bot repository remains separate and must not be changed as part of BloxBot work.
+El plugin de Studio envía heartbeat y metadatos básicos de la experiencia. Cuando el usuario inicia un análisis de forma explícita, lee nombres, rutas, clases y código fuente del Explorer para análisis local; no lee datos de jugadores ni modifica el lugar. La edición remota desde Studio sigue deshabilitada. El antiguo repositorio del bot de Discord es independiente y no debe modificarse como parte del trabajo de BloxBot.
