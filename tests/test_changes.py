@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bloxbot_changes import apply_proposal, list_backups, make_diff, restore_backup
+from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
 
 
 class BloxBotChangeTests(unittest.TestCase):
@@ -59,6 +59,33 @@ class BloxBotChangeTests(unittest.TestCase):
                 approved=True, expected_original_sha256=reviewed
             )
         self.assertEqual((self.root / "main.luau").read_text(), "changed elsewhere\\n")
+
+
+    def test_new_script_preview_and_create(self):
+        (self.root / "Folder").mkdir()
+        preview = preview_new_script(self.root, "Folder/New.server.lua", "print('hello')\\n")
+        self.assertIn("/dev/null", preview["diff"])
+        result = create_script(self.root, "Folder/New.server.lua", "print('hello')\\n", approved=True)
+        self.assertEqual(result["target"], "Folder/New.server.lua")
+        self.assertEqual((self.root / "Folder/New.server.lua").read_text(), "print('hello')\\n")
+
+    def test_new_script_requires_approval_and_never_overwrites(self):
+        with self.assertRaises(PermissionError):
+            create_script(self.root, "fresh.lua", "print('x')")
+        with self.assertRaises(FileExistsError):
+            create_script(self.root, "main.luau", "overwrite", approved=True)
+        self.assertEqual((self.root / "main.luau").read_text(), "print('old')\\n")
+
+    def test_new_script_rejects_unsafe_paths_and_stale_review(self):
+        import hashlib
+        content = "print('safe')\\n"
+        digest = hashlib.sha256(content.encode()).hexdigest()
+        with self.assertRaises(ValueError):
+            preview_new_script(self.root, "../outside.lua", content)
+        with self.assertRaises(ValueError):
+            preview_new_script(self.root, "bad.txt", content)
+        with self.assertRaises(ValueError):
+            create_script(self.root, "new.lua", "changed", approved=True, expected_proposed_sha256=digest)
 
     def test_restore_requires_approval(self):
         result = apply_proposal(self.root, "main.luau", "changed\n", approved=True)
