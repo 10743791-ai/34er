@@ -184,7 +184,7 @@ def prepare_project_sarif_export(project_scan):
         parts = normalized.split("/")
         windows_path = PureWindowsPath(normalized)
         if (
-            "\\x00" in normalized
+            "\x00" in normalized
             or normalized.startswith("/")
             or windows_path.drive
             or windows_path.is_absolute()
