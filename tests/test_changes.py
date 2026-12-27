@@ -1,3 +1,4 @@
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,6 +41,24 @@ class BloxBotChangeTests(unittest.TestCase):
         result = apply_proposal(self.root, "main.luau", proposed, approved=True)
         self.assertEqual(result["sha256"], hashlib.sha256(proposed.encode("utf-8")).hexdigest())
         self.assertEqual((self.root / "main.luau").read_text(), proposed)
+
+    def test_edit_rejects_file_that_grows_during_bounded_read(self):
+        target = self.root / "main.luau"
+        original_open = Path.open
+
+        def larger_read(path, *args, **kwargs):
+            if path == target and args and args[0] == "rb":
+                return io.BytesIO(b"x" * 1_000_001)
+            return original_open(path, *args, **kwargs)
+
+        with patch.object(Path, "open", new=larger_read):
+            with self.assertRaisesRegex(ValueError, "safety limit"):
+                apply_proposal(
+                    self.root, "main.luau", "print('new')\n", approved=True
+                )
+
+        self.assertEqual(target.read_text(encoding="utf-8"), "print('old')\n")
+        self.assertEqual(list_backups(self.root), [])
 
     def test_apply_creates_backup_and_changes_file(self):
         result = apply_proposal(self.root, "main.luau", "print('new')\n", approved=True)
