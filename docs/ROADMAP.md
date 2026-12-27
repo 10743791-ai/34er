@@ -21,6 +21,13 @@
 - [ ] Back up each target before applying.
 - [ ] Verify result and support rollback.
 
+
+- [x] Draft a replacement for an existing Luau file in the desktop UI.
+- [x] Preview unified diff before applying.
+- [x] Require an explicit confirmation and approval flag for writes/restores.
+- [x] Back up the original file and provide backup restore.
+- [ ] Verify the complete workflow on the user's Windows PC with a disposable test project.
+
 ## Milestone 3 — optional AI and Discord integration
 - [ ] Basic local utilities work without a paid API.
 - [ ] External AI provider is optional and clearly disclosed.
