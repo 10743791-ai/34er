@@ -12,7 +12,7 @@
 - [x] Inventory .lua and .luau files.
 - [x] Detect exact duplicate files by SHA-256.
 - [x] Skip hidden folders, common dependency folders, and symbolic links.
-- [ ] Add a safe graphical folder picker and project-specific local memory.
+- [x] Add a safe graphical folder picker and read-only scan results.\n- [ ] Add project-specific local memory.
 
 ## Milestone 2 — proposal and approval workflow
 - [ ] Draft changes without writing them.
