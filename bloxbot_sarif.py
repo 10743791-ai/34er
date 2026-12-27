@@ -132,7 +132,7 @@ def prepare_sarif_export(report):
                 "message": {"text": message},
                 "locations": [{"physicalLocation": physical_location}],
                 "partialFingerprints": {
-                    "primaryLocationLineHash": _finding_fingerprint(
+                    "bloxbot/findingFingerprint": _finding_fingerprint(
                         rule_id, normalized_path, line, message
                     )
                 },
