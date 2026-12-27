@@ -5,7 +5,7 @@ from bloxbot_sarif import prepare_sarif_export
 
 
 class SarifExportTests(unittest.TestCase):
-    def test_exports_rules_levels_paths_and_lines(self):
+    def test_exports_rules_levels_paths_lines_and_fingerprints(self):
         report = {
             "ok": True,
             "place_id": 123,
@@ -16,18 +16,10 @@ class SarifExportTests(unittest.TestCase):
                 "sha256": "a" * 64,
                 "source": "private source",
                 "findings": [
-                    {
-                        "code": "possible-busy-loop",
-                        "severity": "warning",
-                        "line": 7,
-                        "message": "Possible loop without a yield.",
-                    },
-                    {
-                        "code": "todo-marker",
-                        "severity": "info",
-                        "line": 12,
-                        "message": "Review this TODO.",
-                    },
+                    {"code": "possible-busy-loop", "severity": "warning", "line": 7,
+                     "message": "Possible loop without a yield."},
+                    {"code": "todo-marker", "severity": "info", "line": 12,
+                     "message": "Review this TODO."},
                 ],
             }],
         }
@@ -43,25 +35,34 @@ class SarifExportTests(unittest.TestCase):
                          "ServerScriptService/Main%20Script")
         self.assertEqual(findings[1]["level"], "note")
         self.assertEqual(run["properties"]["sourceCodeIncluded"], False)
+        fingerprint = findings[0]["partialFingerprints"]["primaryLocationLineHash"]
+        self.assertEqual(len(fingerprint), 64)
 
         serialized = json.dumps(result)
         for private_value in ("private-token", "private source", "123", "sha256"):
             self.assertNotIn(private_value, serialized)
 
+    def test_fingerprint_is_stable_and_changes_with_location(self):
+        def export(line):
+            return prepare_sarif_export({
+                "ok": True,
+                "scripts": [{"path": "Server.Main", "findings": [
+                    {"code": "legacy-wait", "severity": "info", "line": line,
+                     "message": "Use task.wait."}
+                ]}],
+            })["runs"][0]["results"][0]["partialFingerprints"]["primaryLocationLineHash"]
+
+        self.assertEqual(export(4), export(4))
+        self.assertNotEqual(export(4), export(5))
+
     def test_reuses_rule_definition_for_multiple_findings(self):
-        report = {
-            "ok": True,
-            "scripts": [
-                {"path": "A", "findings": [
-                    {"code": "legacy-wait", "severity": "info", "line": 1, "message": "Use task.wait."},
-                ]},
-                {"path": "B", "findings": [
-                    {"code": "legacy-wait", "severity": "info", "line": 4, "message": "Use task.wait."},
-                ]},
-            ],
-        }
-        result = prepare_sarif_export(report)
-        run = result["runs"][0]
+        report = {"ok": True, "scripts": [
+            {"path": "A", "findings": [
+                {"code": "legacy-wait", "severity": "info", "line": 1, "message": "Use task.wait."}]},
+            {"path": "B", "findings": [
+                {"code": "legacy-wait", "severity": "info", "line": 4, "message": "Use task.wait."}]},
+        ]}
+        run = prepare_sarif_export(report)["runs"][0]
         self.assertEqual(len(run["tool"]["driver"]["rules"]), 1)
         self.assertEqual(len(run["results"]), 2)
 
@@ -71,32 +72,16 @@ class SarifExportTests(unittest.TestCase):
         self.assertEqual(result["runs"][0]["tool"]["driver"]["rules"], [])
 
     def test_invalid_lines_fall_back_to_line_one(self):
-        report = {
-            "ok": True,
-            "scripts": [{
-                "path": "ModuleScript",
-                "findings": [{
-                    "code": "new-rule",
-                    "severity": "unexpected",
-                    "line": True,
-                    "message": "Review this.",
-                }],
-            }],
-        }
+        report = {"ok": True, "scripts": [{"path": "ModuleScript", "findings": [
+            {"code": "new-rule", "severity": "unexpected", "line": True, "message": "Review this."}]}]}
         finding = prepare_sarif_export(report)["runs"][0]["results"][0]
         self.assertEqual(finding["level"], "note")
         self.assertEqual(finding["locations"][0]["physicalLocation"]["region"]["startLine"], 1)
 
     def test_rejects_incomplete_or_malformed_reports(self):
-        invalid = (
-            None,
-            [],
-            {},
-            {"ok": False, "scripts": []},
-            {"ok": True, "scripts": {}},
-            {"ok": True, "scripts": ["bad-entry"]},
-            {"ok": True, "scripts": [{"path": "A", "findings": [None]}]},
-        )
+        invalid = (None, [], {}, {"ok": False, "scripts": []}, {"ok": True, "scripts": {}},
+                   {"ok": True, "scripts": ["bad-entry"]},
+                   {"ok": True, "scripts": [{"path": "A", "findings": [None]}]})
         for value in invalid:
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
