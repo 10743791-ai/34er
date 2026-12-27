@@ -13,6 +13,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 - Studio plugin can connect/disconnect, reports connection state changes, and automatically retries failed localhost requests with backoff (5–30 seconds); normal heartbeats run every 15 seconds.
 - Read-only Luau scanner inventories `.lua` and `.luau` files, prunes ignored folders, reports oversized/unreadable files, detects exact duplicates by SHA-256, and adds offline heuristic review hints for `loadstring`, legacy scheduling calls, TODO markers, empty scripts, and possible busy loops. Findings are review hints, not compiler errors or proof of defects.
 - Desktop connection checks run in a worker thread so slow localhost responses do not freeze the Tkinter window.
+- Local folder scans and static review run in a worker thread; the desktop window remains responsive while larger projects are checked.
 - The desktop window can load and export the latest Studio scan report as JSON. Export is user-initiated, runs off the UI thread, uses an atomic file replacement, and strips script source and authentication-token fields before saving. It also lets you scan local project folders, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates.
 - Automated tests cover API validation/timeout, scanning, guarded edits, atomic writes, backup integrity, reversible restores, and stale-preview protection.
 - No paid AI API or third-party Python package is required for these features.
