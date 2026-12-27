@@ -1,6 +1,8 @@
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from bloxbot_scan import scan_project
 
@@ -58,6 +60,24 @@ class BloxBotScannerTests(unittest.TestCase):
             (root / "main.luau").write_text("print('ok')", encoding="utf-8")
             result = scan_project(root)
             self.assertEqual(result["scripts"], ["main.luau"])
+
+    def test_actual_read_is_bounded_when_file_grows_after_stat(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            growing = root / "growing.lua"
+            growing.write_text("small at stat time", encoding="utf-8")
+            original_open = Path.open
+
+            def larger_read(path, *args, **kwargs):
+                if path == growing and args and args[0] == "rb":
+                    return io.BytesIO(b"x" * 1_000_001)
+                return original_open(path, *args, **kwargs)
+
+            with patch.object(Path, "open", new=larger_read):
+                result = scan_project(root)
+
+            self.assertEqual(result["script_count"], 0)
+            self.assertEqual(result["skipped_large_files"], ["growing.lua"])
 
     def test_reports_oversized_files(self):
         with tempfile.TemporaryDirectory() as folder:
