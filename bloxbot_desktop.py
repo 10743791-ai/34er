@@ -775,7 +775,7 @@ class BloxBotWindow:
         )
         if status == "success":
             self.status.set("Local project SARIF exported. It contains review hints, not source code.")
-            messagebox.showinfo("Project SARIF exported", f"Saved report to:\\n{result}")
+            messagebox.showinfo("Project SARIF exported", f"Saved report to:\n{result}")
         else:
             self.status.set("Project SARIF export failed.")
             messagebox.showerror("Project SARIF export", result)
