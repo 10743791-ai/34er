@@ -401,7 +401,7 @@ class BloxBotWindow:
         self.sarif_export_button.configure(state="normal")
         if status == "success":
             self.status.set("Studio report exported. The JSON file contains no script source or auth token.")
-            messagebox.showinfo("Report exported", f"Saved report to:\\n{result}")
+            messagebox.showinfo("Report exported", f"Saved report to:\n{result}")
         else:
             self.status.set("Studio report export failed.")
             messagebox.showerror("Report export", result)
@@ -736,7 +736,7 @@ class BloxBotWindow:
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 encoding="utf-8",
-                newline="\\n",
+                newline="\n",
                 prefix=f".{target.name}.",
                 suffix=".tmp",
                 dir=str(target.parent),
@@ -744,7 +744,7 @@ class BloxBotWindow:
             ) as temporary:
                 temporary_path = temporary.name
                 json.dump(sarif, temporary, ensure_ascii=False, indent=2)
-                temporary.write("\\n")
+                temporary.write("\n")
                 temporary.flush()
                 os.fsync(temporary.fileno())
 
