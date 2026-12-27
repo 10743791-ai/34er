@@ -50,12 +50,18 @@ class Handler(BaseHTTPRequestHandler):
         with STATE_LOCK:
             last = STATE["last_heartbeat"]
             version = STATE["studio_version"]
+            place_id = STATE["place_id"]
+            game_id = STATE["game_id"]
+            place_version = STATE["place_version"]
         self._send(200, {
             "app": "BloxBot",
             "status": "running",
             "studio_connected": studio_is_connected(),
             "last_heartbeat": last,
             "studio_version": version,
+            "place_id": place_id,
+            "game_id": game_id,
+            "place_version": place_version,
             "mode": "read-only connection prototype",
             "write_access": False
         })
