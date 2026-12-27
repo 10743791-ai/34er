@@ -8,6 +8,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 - Health endpoint reports whether the Studio plugin has sent a recent heartbeat.
 - Studio plugin can connect/disconnect and retries on a timed heartbeat.
 - Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
+- A lightweight desktop window lets you choose a project folder and view scan results.
 - Automated tests cover the local API and scanner.
 - No paid AI API or third-party Python package is required for these features.
 
@@ -36,7 +37,17 @@ Open [http://127.0.0.1:8765/health](http://127.0.0.1:8765/health). The response 
 
 Roblox documents that Studio plugins can communicate with software on the same computer through `localhost` or `127.0.0.1`, and may request permission for the address. See the [Roblox Creator Hub HTTP documentation](https://create.roblox.com/docs/cloud-services/http-service).
 
-## 3. Scan a Roblox project (read-only)
+## 3. Use the desktop window
+
+Run:
+
+```powershell
+py -3 bloxbot_desktop.py
+```
+
+Click **Choose folder…**, select your project folder, then click **Scan project**. The window lists Luau files and exact duplicates. It does not modify the project.
+
+## 4. Scan a Roblox project from PowerShell
 
 Run the scanner with the folder you want to inspect:
 
@@ -50,7 +61,7 @@ Replace the example path with your actual project folder. The scanner:
 - Skips hidden folders and common dependency folders.
 - Does not edit, move, or delete project files.
 
-## 4. Run tests
+## 5. Run tests
 
 ```powershell
 py -m unittest discover -s tests -v
@@ -61,7 +72,7 @@ py -m unittest discover -s tests -v
 - The local service is not exposed to the public internet.
 - The current Studio plugin only sends a heartbeat; it does not read or change scripts inside Studio.
 - The scanner reads files only from the folder explicitly supplied by the user.
-- Script generation, diffs, approvals, backups, rollback, project memory, desktop UI, AI, and Discord integration are not yet implemented in this repository.
+- Script generation, diffs, approvals, backups, rollback, project memory, AI, and Discord integration are not yet implemented in this repository.
 - Never commit passwords, API keys, or private credentials.
 - The old Discord bot repository is separate and must remain untouched.
 
