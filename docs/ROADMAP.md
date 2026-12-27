@@ -46,6 +46,7 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 - [x] Discard raw script source after analysis and keep only the latest report in memory.
 - [x] Display the latest scan in the Windows desktop window.
 - [x] Allow an explicit, privacy-sanitized JSON export of the latest Studio report.
+- [x] Export static review findings in SARIF 2.1.0 without raw script source or authentication tokens.
 - [x] Compare consecutive scans using in-memory script paths and SHA-256 fingerprints only.
 - [ ] Verify the complete scan on the user's Windows PC and Roblox Studio.
 - [ ] Improve analysis with a real Luau parser before claiming syntax diagnostics.
@@ -60,7 +61,6 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 ## Automated checks and acceptance
 
 - [x] GitHub Actions workflow compiles Python files and runs unit tests on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
-- [x] 37 unit tests passed in GitHub Actions on Python 3.10, 3.11, and 3.12.
 - [x] Confirm the GitHub Actions run completes successfully for the current code on Python 3.10, 3.11, and 3.12.
 - [ ] Verify the full app and plugin together on Windows and Roblox Studio.
 
