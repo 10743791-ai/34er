@@ -161,3 +161,41 @@ def prepare_sarif_export(report):
             },
         }],
     }
+
+
+def prepare_project_sarif_export(project_scan):
+    """Export a local read-only project scan, using only relative file metadata."""
+    if not isinstance(project_scan, dict) or project_scan.get("read_only") is not True:
+        raise ValueError("A completed read-only BloxBot project scan is required.")
+
+    analysis = project_scan.get("analysis")
+    if not isinstance(analysis, list):
+        raise ValueError("Project scan analysis must be a list.")
+
+    scripts = []
+    for item in analysis:
+        if not isinstance(item, dict):
+            raise ValueError("Project scan contains an invalid script entry.")
+        path = item.get("path")
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("Every analysed local script must have a relative path.")
+        normalized = path.replace("\\", "/")
+        parts = normalized.split("/")
+        is_windows_absolute = len(normalized) >= 2 and normalized[1] == ":"
+        if normalized.startswith("/") or is_windows_absolute or ".." in parts:
+            raise ValueError("SARIF export accepts only paths relative to the selected project folder.")
+        findings = item.get("findings", [])
+        if not isinstance(findings, list):
+            raise ValueError("Project script findings must be a list.")
+        scripts.append({
+            "path": normalized,
+            "class_name": item.get("class_name", "Script file"),
+            "findings": findings,
+        })
+
+    sarif = prepare_sarif_export({"ok": True, "scripts": scripts})
+    run_properties = sarif["runs"][0]["properties"]
+    run_properties["analysisScope"] = "local-project-folder"
+    run_properties["locationsUseRobloxExplorerPaths"] = False
+    run_properties["locationsUseLocalProjectPaths"] = True
+    return sarif
