@@ -164,7 +164,8 @@ class BloxBotHTTPTests(unittest.TestCase):
         self.assertEqual(latest["inventory"][0]["name"], "Part")
         self.assertEqual(latest["scripts"][0]["findings"][0]["code"], "todo-marker")
         self.assertFalse(latest["source_retained"])
-        self.assertNotIn("source", json.dumps(latest))
+        self.assertNotIn("while true do", json.dumps(latest))
+        self.assertNotIn("print('running')", json.dumps(latest))
 
     def test_scan_requires_valid_token_and_ordered_chunks(self):
         started = self.start_scan()
