@@ -473,6 +473,7 @@ class Handler(BaseHTTPRequestHandler):
             "skipped_scripts": len(analysis["skipped_scripts"]),
             "warning_count": analysis["finding_counts"]["warning"],
             "info_count": analysis["finding_counts"]["info"],
+            "omitted_finding_count": analysis["truncated_finding_count"],
             "duplicate_script_group_count": len(analysis["duplicate_script_groups"]),
         }
         completed_at = datetime.now(timezone.utc).isoformat()
