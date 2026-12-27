@@ -1,16 +1,21 @@
-"""Read-only Luau inventory and exact-duplicate scanner.
+"""Read-only Luau inventory, static review hints, and exact-duplicate scanner.
 
 Usage: py -3 bloxbot_scan.py "C:\\path\\to\\your\\project"
-No files are created, changed, or deleted.
+No files are created, changed, or deleted. Heuristic findings are review hints,
+not proof of a defect or Luau syntax validation.
 """
 import argparse
 import hashlib
 import os
+from collections import Counter
 from pathlib import Path
+
+from bloxbot_analysis import analyze_source
 
 EXTENSIONS = {".lua", ".luau"}
 SKIP_DIRS = {".git", ".svn", "node_modules", "__pycache__"}
 MAX_FILE_BYTES = 1_000_000
+MAX_CLI_FINDINGS = 50
 
 
 def scan_project(root):
@@ -22,13 +27,14 @@ def scan_project(root):
     oversized = []
     unreadable = []
     hashes = {}
+    analysis = []
+    finding_counts = Counter()
+    omitted_findings = 0
 
     def record_walk_error(error):
         unreadable.append(str(getattr(error, "filename", None) or error))
 
     # Prune ignored and symbolic-link directories before descending into them.
-    # This is more efficient than recursively listing a folder and filtering
-    # its contents afterward, especially in large Roblox projects.
     for current_name, directory_names, file_names in os.walk(
         root, topdown=True, followlinks=False, onerror=record_walk_error
     ):
@@ -51,16 +57,29 @@ def scan_project(root):
                 if path.stat().st_size > MAX_FILE_BYTES:
                     oversized.append(relative.as_posix())
                     continue
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+
+                raw = path.read_bytes()
+                source = raw.decode("utf-8")
+                digest = hashlib.sha256(raw).hexdigest()
                 name = relative.as_posix()
+                report = analyze_source(name, "Script file", source)
+                # Keep the digest calculated from the exact bytes read from disk.
+                report["sha256"] = digest
+
                 files.append(name)
                 hashes.setdefault(digest, []).append(name)
-            except (OSError, ValueError) as error:
+                analysis.append(report)
+                omitted_findings += report["findings_truncated"]
+                finding_counts.update(
+                    finding["severity"] for finding in report["findings"]
+                )
+            except (OSError, ValueError, UnicodeError):
                 unreadable.append(str(path))
 
     files.sort()
     oversized.sort()
     unreadable.sort()
+    analysis.sort(key=lambda report: report["path"])
     duplicates = sorted(
         (sorted(group) for group in hashes.values() if len(group) > 1),
         key=lambda group: group[0],
@@ -72,12 +91,20 @@ def scan_project(root):
         "duplicate_groups": duplicates,
         "skipped_large_files": oversized,
         "unreadable_files": unreadable,
+        "analysis": analysis,
+        "finding_counts": {
+            "warning": finding_counts.get("warning", 0),
+            "info": finding_counts.get("info", 0),
+        },
+        "truncated_finding_count": omitted_findings,
         "read_only": True,
     }
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Scan a Roblox project for Luau scripts and exact duplicates (read-only).")
+    parser = argparse.ArgumentParser(
+        description="Scan a Roblox project for Luau files, duplicates, and static review hints (read-only)."
+    )
     parser.add_argument("folder", help="Project folder to scan")
     args = parser.parse_args()
     try:
@@ -86,6 +113,27 @@ def main():
         parser.error(str(exc))
     print(f"Project: {result['root']}")
     print(f"Luau scripts found: {result['script_count']}")
+    print(
+        "Static review hints: "
+        f"{result['finding_counts']['warning']} warning(s), "
+        f"{result['finding_counts']['info']} info hint(s)"
+    )
+    findings = [
+        (report["path"], finding)
+        for report in result["analysis"]
+        for finding in report["findings"]
+    ]
+    print("Static review:")
+    if not findings:
+        print("  No automated review hints found.")
+    for path, finding in findings[:MAX_CLI_FINDINGS]:
+        print(
+            f"  [{finding['severity'].upper()}] {path}:{finding['line']} "
+            f"{finding['message']}"
+        )
+    omitted = max(0, len(findings) - MAX_CLI_FINDINGS) + result["truncated_finding_count"]
+    if omitted:
+        print(f"  {omitted} additional hint(s) not displayed.")
     print("Exact duplicate groups:")
     if not result["duplicate_groups"]:
         print("  None found")
@@ -95,7 +143,7 @@ def main():
         print(f"Skipped files over 1 MB: {len(result['skipped_large_files'])}")
     if result["unreadable_files"]:
         print(f"Unreadable files: {len(result['unreadable_files'])}")
-    print("Read-only scan complete; no project files were changed.")
+    print("Analysis is heuristic only; no Luau code was executed and no project files were changed.")
 
 
 if __name__ == "__main__":
