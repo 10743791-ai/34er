@@ -67,103 +67,266 @@ class BloxBotWindow:
         self._schedule_connection_check(500)
 
     def _build(self):
-        outer = ttk.Frame(self.root, padding=14)
+        """Build the Figma-inspired dark desktop UI using lightweight Tkinter widgets."""
+        self.root.title("BloxBot — Panel de escritorio")
+        self.root.geometry("1080x780")
+        self.root.minsize(760, 600)
+        self.root.configure(bg="#0b0f16")
+
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(".", font=("Segoe UI", 10), background="#101722", foreground="#e8edf5")
+        style.configure("App.TFrame", background="#0b0f16")
+        style.configure("Sidebar.TFrame", background="#0e1520")
+        style.configure("Panel.TFrame", background="#121c2a", relief="flat")
+        style.configure("Header.TLabel", background="#0b0f16", foreground="#edf3fc",
+                        font=("Segoe UI", 22, "bold"))
+        style.configure("Sub.TLabel", background="#0b0f16", foreground="#91a0b5",
+                        font=("Segoe UI", 10))
+        style.configure("PanelTitle.TLabel", background="#121c2a", foreground="#edf3fc",
+                        font=("Segoe UI", 12, "bold"))
+        style.configure("Muted.TLabel", background="#121c2a", foreground="#91a0b5")
+        style.configure("Body.TLabel", background="#121c2a", foreground="#dce5f2")
+        style.configure("Accent.TButton", background="#4f8df7", foreground="#ffffff",
+                        padding=(13, 8), borderwidth=0, font=("Segoe UI", 10, "bold"))
+        style.map("Accent.TButton", background=[("active", "#3979e6"), ("disabled", "#34445d")])
+        style.configure("TButton", background="#263449", foreground="#e8edf5",
+                        padding=(10, 7), borderwidth=0)
+        style.map("TButton", background=[("active", "#344760"), ("disabled", "#1b2635")])
+        style.configure("TEntry", fieldbackground="#0d1520", foreground="#e8edf5",
+                        insertcolor="#ffffff", padding=7)
+        style.configure("TCombobox", fieldbackground="#0d1520", foreground="#e8edf5",
+                        padding=6, arrowcolor="#dce5f2")
+        style.map("TCombobox", fieldbackground=[("readonly", "#0d1520")],
+                  foreground=[("readonly", "#e8edf5")])
+        style.configure("TNotebook", background="#0b0f16", borderwidth=0)
+        style.configure("TNotebook.Tab", background="#182436", foreground="#aebbd0",
+                        padding=(15, 9), borderwidth=0)
+        style.map("TNotebook.Tab", background=[("selected", "#263b59")],
+                  foreground=[("selected", "#ffffff")])
+        style.configure("TSeparator", background="#29384b")
+        style.configure("Vertical.TScrollbar", background="#263449", troughcolor="#0d1520")
+
+        outer = ttk.Frame(self.root, style="App.TFrame", padding=22)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="BloxBot", font=("Segoe UI", 20, "bold")).pack(anchor="w")
-        ttk.Label(outer, text="Project inspection • Reviewed changes • Backups before writing",
-                  foreground="#555555").pack(anchor="w", pady=(0, 14))
 
-        choose = ttk.Frame(outer)
-        choose.pack(fill="x")
-        ttk.Entry(choose, textvariable=self.folder).pack(side="left", fill="x", expand=True)
-        ttk.Button(choose, text="Choose folder…", command=self.choose_folder).pack(side="left", padx=(8, 0))
-        self.project_scan_button = ttk.Button(choose, text="Scan project", command=self.scan)
+        header = ttk.Frame(outer, style="App.TFrame")
+        header.pack(fill="x", pady=(0, 18))
+        brand = ttk.Frame(header, style="App.TFrame")
+        brand.pack(side="left", fill="x", expand=True)
+        ttk.Label(brand, text="BloxBot", style="Header.TLabel").pack(anchor="w")
+        ttk.Label(brand, text="ROBLOX  •  ANÁLISIS SEGURO DE PROYECTOS",
+                  style="Sub.TLabel").pack(anchor="w", pady=(3, 0))
+        self.connection_badge = ttk.Label(
+            header, textvariable=self.connection, style="Sub.TLabel",
+            anchor="e", justify="right", wraplength=360
+        )
+        self.connection_badge.pack(side="right", padx=(16, 0))
+
+        hero = ttk.Frame(outer, style="Panel.TFrame", padding=18)
+        hero.pack(fill="x", pady=(0, 14))
+        ttk.Label(hero, text="Tu código, bajo control.", style="PanelTitle.TLabel").pack(anchor="w")
+        ttk.Label(
+            hero,
+            text="Inspecciona archivos Lua/Luau, revisa resultados y controla cada cambio. "
+                 "El análisis no ejecuta código ni modifica tu juego.",
+            style="Muted.TLabel", wraplength=1000, justify="left"
+        ).pack(anchor="w", pady=(6, 14))
+
+        project_row = ttk.Frame(hero, style="Panel.TFrame")
+        project_row.pack(fill="x")
+        ttk.Entry(project_row, textvariable=self.folder).pack(
+            side="left", fill="x", expand=True, padx=(0, 8)
+        )
+        ttk.Button(project_row, text="Elegir carpeta", command=self.choose_folder).pack(side="left")
+        self.project_scan_button = ttk.Button(
+            project_row, text="Iniciar escaneo", style="Accent.TButton", command=self.scan
+        )
         self.project_scan_button.pack(side="left", padx=(8, 0))
-        connection_row = ttk.Frame(outer)
-        connection_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
-        self.sarif_export_button = ttk.Button(
-            connection_row, text="Export SARIF", command=self.export_studio_sarif
-        )
-        self.sarif_export_button.pack(side="right", padx=(6, 0))
-        self.export_button = ttk.Button(
-            connection_row, text="Export Studio report", command=self.export_studio_scan
-        )
-        self.export_button.pack(side="right", padx=(6, 0))
-        ttk.Button(connection_row, text="Load Studio scan", command=self.load_studio_scan).pack(side="right", padx=(6, 0))
-        ttk.Button(connection_row, text="Refresh connection", command=self.refresh_connection).pack(side="right")
-        project_export_row = ttk.Frame(outer)
-        project_export_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(project_export_row, text="Latest local project scan:").pack(side="left")
-        self.project_sarif_export_button = ttk.Button(
-            project_export_row, text="Export project SARIF", command=self.export_project_sarif,
-            state="disabled",
-        )
-        self.project_sarif_export_button.pack(side="right")
-        ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=8)
 
-        output_frame = ttk.Frame(outer)
+        self.status_label = ttk.Label(
+            outer, textvariable=self.status, style="Sub.TLabel", wraplength=1080
+        )
+        self.status_label.pack(anchor="w", pady=(0, 12))
+
+        notebook = ttk.Notebook(outer)
+        notebook.pack(fill="both", expand=True)
+
+        # Overview: scan output and a clear empty state.
+        overview = ttk.Frame(notebook, style="App.TFrame", padding=12)
+        notebook.add(overview, text="Resumen")
+        summary_card = ttk.Frame(overview, style="Panel.TFrame", padding=14)
+        summary_card.pack(fill="both", expand=True)
+        ttk.Label(summary_card, text="Resultados del escaneo", style="PanelTitle.TLabel").pack(anchor="w")
+        ttk.Label(
+            summary_card, text="Los resultados aparecerán aquí después de analizar una carpeta.",
+            style="Muted.TLabel"
+        ).pack(anchor="w", pady=(4, 10))
+        output_frame = ttk.Frame(summary_card, style="Panel.TFrame")
         output_frame.pack(fill="both", expand=True)
-        self.output = tk.Text(output_frame, wrap="word", height=10, state="disabled",
-                              font=("Consolas", 9), padx=8, pady=8)
+        self.output = tk.Text(
+            output_frame, wrap="word", height=14, state="disabled",
+            font=("Consolas", 9), padx=12, pady=12,
+            bg="#0b1420", fg="#dce5f2", insertbackground="#ffffff",
+            selectbackground="#294a78", relief="flat", highlightthickness=1,
+            highlightbackground="#26364b"
+        )
         output_scrollbar = ttk.Scrollbar(output_frame, orient="vertical", command=self.output.yview)
         self.output.configure(yscrollcommand=output_scrollbar.set)
         self.output.pack(side="left", fill="both", expand=True)
         output_scrollbar.pack(side="right", fill="y")
-        ttk.Separator(outer).pack(fill="x", pady=10)
 
-        ttk.Label(outer, text="1. Select an existing script").pack(anchor="w")
-        script_row = ttk.Frame(outer)
-        script_row.pack(fill="x", pady=4)
+        # Script editing and approval flow.
+        editor = ttk.Frame(notebook, style="App.TFrame", padding=12)
+        notebook.add(editor, text="Scripts y cambios")
+        script_card = ttk.Frame(editor, style="Panel.TFrame", padding=14)
+        script_card.pack(fill="x", pady=(0, 10))
+        ttk.Label(script_card, text="1. Selecciona un script existente", style="PanelTitle.TLabel").pack(anchor="w")
+        script_row = ttk.Frame(script_card, style="Panel.TFrame")
+        script_row.pack(fill="x", pady=(8, 0))
         self.script_box = ttk.Combobox(script_row, textvariable=self.selected_script, state="readonly")
-        self.script_box.pack(side="left", fill="x", expand=True)
-        ttk.Button(script_row, text="Load script", command=self.load_script).pack(side="left", padx=6)
+        self.script_box.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(script_row, text="Cargar script", command=self.load_script).pack(side="left")
 
-        ttk.Label(outer, text="2. Create a new script (destination folder must already exist)").pack(anchor="w")
-        new_row = ttk.Frame(outer)
-        new_row.pack(fill="x", pady=4)
+        new_card = ttk.Frame(editor, style="Panel.TFrame", padding=14)
+        new_card.pack(fill="x", pady=(0, 10))
+        ttk.Label(new_card, text="2. Crear un script nuevo", style="PanelTitle.TLabel").pack(anchor="w")
+        new_row = ttk.Frame(new_card, style="Panel.TFrame")
+        new_row.pack(fill="x", pady=(8, 4))
         ttk.Entry(new_row, textvariable=self.new_script_path).pack(side="left", fill="x", expand=True)
-        ttk.Label(new_row, text="Relative path, e.g. ServerScriptService/New.server.lua").pack(side="left", padx=6)
-        template_row = ttk.Frame(outer)
-        template_row.pack(fill="x", pady=2)
-        ttk.Label(template_row, text="Starter template:").pack(side="left")
+        ttk.Label(new_row, text="Ruta relativa", style="Muted.TLabel").pack(side="left", padx=8)
+        template_row = ttk.Frame(new_card, style="Panel.TFrame")
+        template_row.pack(fill="x")
+        ttk.Label(template_row, text="Plantilla:", style="Body.TLabel").pack(side="left")
         self.template_box = ttk.Combobox(
             template_row, textvariable=self.script_template, state="readonly",
             values=("Server Script", "LocalScript", "ModuleScript"), width=18
         )
-        self.template_box.pack(side="left", padx=6)
-        ttk.Button(template_row, text="Insert template", command=self.insert_template).pack(side="left")
-        new_actions = ttk.Frame(outer)
-        new_actions.pack(fill="x", pady=2)
-        ttk.Button(new_actions, text="Preview new script", command=self.preview_new).pack(side="left")
-        ttk.Button(new_actions, text="Create approved script", command=self.create_new).pack(side="left", padx=6)
+        self.template_box.pack(side="left", padx=8)
+        ttk.Button(template_row, text="Insertar plantilla", command=self.insert_template).pack(side="left")
+        ttk.Button(template_row, text="Previsualizar nuevo", command=self.preview_new).pack(side="left", padx=8)
+        ttk.Button(template_row, text="Crear con aprobación", command=self.create_new).pack(side="left")
 
-        ttk.Label(outer, text="3. Proposed content (no file changes until approval)").pack(anchor="w")
-        self.proposal = tk.Text(outer, wrap="none", height=9, font=("Consolas", 9), padx=8, pady=8)
-        self.proposal.pack(fill="both", expand=True, pady=4)
+        proposal_card = ttk.Frame(editor, style="Panel.TFrame", padding=14)
+        proposal_card.pack(fill="both", expand=True)
+        ttk.Label(
+            proposal_card, text="3. Contenido propuesto — no se guarda sin aprobación",
+            style="PanelTitle.TLabel"
+        ).pack(anchor="w")
+        proposal_frame = ttk.Frame(proposal_card, style="Panel.TFrame")
+        proposal_frame.pack(fill="both", expand=True, pady=8)
+        self.proposal = tk.Text(
+            proposal_frame, wrap="none", height=9, font=("Consolas", 9), padx=10, pady=10,
+            bg="#0b1420", fg="#dce5f2", insertbackground="#ffffff",
+            selectbackground="#294a78", relief="flat", highlightthickness=1,
+            highlightbackground="#26364b", undo=True, maxundo=50
+        )
+        proposal_y = ttk.Scrollbar(proposal_frame, orient="vertical", command=self.proposal.yview)
+        proposal_x = ttk.Scrollbar(proposal_frame, orient="horizontal", command=self.proposal.xview)
+        self.proposal.configure(yscrollcommand=proposal_y.set, xscrollcommand=proposal_x.set)
+        self.proposal.grid(row=0, column=0, sticky="nsew")
+        proposal_y.grid(row=0, column=1, sticky="ns")
+        proposal_x.grid(row=1, column=0, sticky="ew")
+        proposal_frame.rowconfigure(0, weight=1)
+        proposal_frame.columnconfigure(0, weight=1)
+        action_row = ttk.Frame(proposal_card, style="Panel.TFrame")
+        action_row.pack(fill="x")
+        ttk.Button(action_row, text="Previsualizar diferencias", command=self.preview_diff).pack(side="left")
+        ttk.Button(action_row, text="Aplicar cambio aprobado", style="Accent.TButton",
+                   command=self.apply_change).pack(side="left", padx=8)
+        ttk.Button(action_row, text="Actualizar copias", command=self.refresh_backups).pack(side="left")
+        ttk.Label(proposal_card, text="Vista de diferencias", style="PanelTitle.TLabel").pack(anchor="w", pady=(12, 5))
+        diff_frame = ttk.Frame(proposal_card, style="Panel.TFrame")
+        diff_frame.pack(fill="both", expand=True)
+        self.diff_output = tk.Text(
+            diff_frame, wrap="none", height=8, state="disabled", font=("Consolas", 9),
+            padx=10, pady=10, bg="#0b1420", fg="#dce5f2",
+            insertbackground="#ffffff", relief="flat", highlightthickness=1,
+            highlightbackground="#26364b"
+        )
+        diff_y = ttk.Scrollbar(diff_frame, orient="vertical", command=self.diff_output.yview)
+        diff_x = ttk.Scrollbar(diff_frame, orient="horizontal", command=self.diff_output.xview)
+        self.diff_output.configure(yscrollcommand=diff_y.set, xscrollcommand=diff_x.set)
+        self.diff_output.grid(row=0, column=0, sticky="nsew")
+        diff_y.grid(row=0, column=1, sticky="ns")
+        diff_x.grid(row=1, column=0, sticky="ew")
+        diff_frame.rowconfigure(0, weight=1)
+        diff_frame.columnconfigure(0, weight=1)
 
-        action_row = ttk.Frame(outer)
-        action_row.pack(fill="x", pady=4)
-        ttk.Button(action_row, text="Preview diff", command=self.preview_diff).pack(side="left")
-        ttk.Button(action_row, text="Apply approved change", command=self.apply_change).pack(side="left", padx=6)
-        ttk.Button(action_row, text="Refresh backups", command=self.refresh_backups).pack(side="left")
+        # Studio connection and report export actions.
+        studio = ttk.Frame(notebook, style="App.TFrame", padding=12)
+        notebook.add(studio, text="Roblox Studio e informes")
+        studio_card = ttk.Frame(studio, style="Panel.TFrame", padding=16)
+        studio_card.pack(fill="x", pady=(0, 12))
+        ttk.Label(studio_card, text="Conexión local con Roblox Studio", style="PanelTitle.TLabel").pack(anchor="w")
+        ttk.Label(
+            studio_card, text="El companion local usa 127.0.0.1:8765. El plugin de Studio debe estar instalado y conectado.",
+            style="Muted.TLabel", wraplength=1000
+        ).pack(anchor="w", pady=(5, 10))
+        ttk.Label(studio_card, textvariable=self.connection, style="Body.TLabel",
+                  wraplength=1000).pack(anchor="w", pady=(0, 10))
+        studio_actions = ttk.Frame(studio_card, style="Panel.TFrame")
+        studio_actions.pack(fill="x")
+        ttk.Button(studio_actions, text="Comprobar conexión", command=self.refresh_connection).pack(side="left")
+        ttk.Button(studio_actions, text="Cargar último escaneo", command=self.load_studio_scan).pack(side="left", padx=7)
+        self.export_button = ttk.Button(studio_actions, text="Exportar informe JSON",
+                                        command=self.export_studio_scan)
+        self.export_button.pack(side="left", padx=7)
+        self.sarif_export_button = ttk.Button(studio_actions, text="Exportar SARIF",
+                                              command=self.export_studio_sarif)
+        self.sarif_export_button.pack(side="left")
 
-        ttk.Label(outer, text="4. Diff preview").pack(anchor="w")
-        self.diff_output = tk.Text(outer, wrap="none", height=8, state="disabled",
-                                   font=("Consolas", 9), padx=8, pady=8)
-        self.diff_output.pack(fill="both", expand=True, pady=4)
+        project_export_card = ttk.Frame(studio, style="Panel.TFrame", padding=16)
+        project_export_card.pack(fill="x")
+        ttk.Label(project_export_card, text="Informe del proyecto local", style="PanelTitle.TLabel").pack(anchor="w")
+        ttk.Label(
+            project_export_card, text="Exporta los hallazgos del último escaneo local sin incluir código fuente ni rutas absolutas.",
+            style="Muted.TLabel", wraplength=1000
+        ).pack(anchor="w", pady=(5, 10))
+        self.project_sarif_export_button = ttk.Button(
+            project_export_card, text="Exportar proyecto SARIF",
+            command=self.export_project_sarif, state="disabled"
+        )
+        self.project_sarif_export_button.pack(anchor="w")
 
-        restore_row = ttk.Frame(outer)
-        restore_row.pack(fill="x", pady=4)
-        ttk.Label(restore_row, text="Backup:").pack(side="left")
-        self.backup_box = ttk.Combobox(restore_row, textvariable=self.selected_backup, state="readonly", width=35)
-        self.backup_box.pack(side="left", padx=6)
-        ttk.Button(restore_row, text="Restore selected backup", command=self.restore).pack(side="left")
+        # Backup and restore controls.
+        backups = ttk.Frame(notebook, style="App.TFrame", padding=12)
+        notebook.add(backups, text="Copias y restauración")
+        backup_card = ttk.Frame(backups, style="Panel.TFrame", padding=16)
+        backup_card.pack(fill="x")
+        ttk.Label(backup_card, text="Copias de seguridad", style="PanelTitle.TLabel").pack(anchor="w")
+        ttk.Label(
+            backup_card, text="Revisa las copias disponibles antes de restaurar un archivo.",
+            style="Muted.TLabel"
+        ).pack(anchor="w", pady=(5, 10))
+        backup_row = ttk.Frame(backup_card, style="Panel.TFrame")
+        backup_row.pack(fill="x")
+        self.backup_box = ttk.Combobox(
+            backup_row, textvariable=self.selected_backup, state="readonly", width=48
+        )
+        self.backup_box.pack(side="left", padx=(0, 8))
+        ttk.Button(backup_row, text="Actualizar copias", command=self.refresh_backups).pack(side="left")
+        ttk.Button(backup_row, text="Restaurar copia seleccionada", style="Accent.TButton",
+                   command=self.restore).pack(side="left", padx=8)
 
-        footer = ttk.Frame(outer)
-        footer.pack(fill="x", pady=(8, 0))
-        ttk.Label(footer, text="BloxBot prototype • No Luau code is executed").pack(side="left")
-        ttk.Button(footer, text="Close", command=self.close).pack(side="right")
+        footer = ttk.Frame(outer, style="App.TFrame")
+        footer.pack(fill="x", pady=(14, 0))
+        ttk.Label(
+            footer, text="BloxBot • Solo lectura al analizar • Cambios siempre con aprobación",
+            style="Sub.TLabel"
+        ).pack(side="left")
+        ttk.Button(footer, text="Cerrar", command=self.close).pack(side="right")
+
+        # Keyboard shortcuts keep common actions accessible without extra dependencies.
+        self.root.bind("<Control-o>", lambda _event: self.choose_folder())
+        self.root.bind("<Control-r>", lambda _event: self.scan())
+        self.root.bind("<Control-1>", lambda _event: notebook.select(overview))
+        self.root.bind("<Control-2>", lambda _event: notebook.select(editor))
+        self.root.bind("<Control-3>", lambda _event: notebook.select(studio))
+        self.root.bind("<Control-4>", lambda _event: notebook.select(backups))
 
 
     def _schedule_connection_check(self, delay_ms=3000):
