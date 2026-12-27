@@ -1,21 +1,45 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+title Iniciar BloxBot
 
 where py >nul 2>nul
-if errorlevel 1 (
-    echo Python was not found.
-    echo Install Python 3.10 or newer from https://www.python.org/downloads/windows/
-    echo Then run this file again.
-    pause
-    exit /b 1
-)
+if errorlevel 1 goto no_python
 
+py -3 -c "import sys, tkinter; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)" >nul 2>&1
+if errorlevel 1 goto bad_python
+
+echo.
+echo ========================================
+echo          INICIANDO BLOXBOT
+echo ========================================
+echo.
+echo Se abrira la ventana de BloxBot.
+echo El servicio local se administra automaticamente.
+echo Cierra la ventana de BloxBot para terminar.
+echo.
 py -3 "%~dp0iniciar_bloxbot.py"
-if errorlevel 1 (
+set "RESULT=%ERRORLEVEL%"
+if not "%RESULT%"=="0" (
     echo.
-    echo BloxBot could not be started. Read the message above.
+    echo BloxBot no pudo iniciarse o se cerro con un error.
+    echo Revisa el mensaje anterior y el registro:
+    echo %%TEMP%%\bloxbot-service.log
     pause
 )
+exit /b %RESULT%
 
-endlocal
+:no_python
+echo No se encontro el lanzador de Python "py".
+echo Instala Python 3.10 o superior desde:
+echo https://www.python.org/downloads/windows/
+echo Despues vuelve a ejecutar este archivo.
+pause
+exit /b 1
+
+:bad_python
+echo Python es anterior a 3.10 o no tiene Tkinter instalado.
+echo Instala Python 3.10 o superior incluyendo Tcl/Tk e IDLE:
+echo https://www.python.org/downloads/windows/
+pause
+exit /b 1
