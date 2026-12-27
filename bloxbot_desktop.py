@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 from urllib.request import urlopen
+from urllib.error import HTTPError
 
 from bloxbot_scan import scan_project
 from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
@@ -35,6 +36,8 @@ class BloxBotWindow:
         self.reviewed_new_sha256 = None
         self.connection = tk.StringVar(value="Studio: comprobando conexión local…")
         self._connection_results = queue.Queue()
+        self._studio_scan_results = queue.Queue()
+        self._studio_scan_fetch_running = False
         self._connection_check_running = False
         self._connection_timer_id = None
         self._closing = False
@@ -57,6 +60,7 @@ class BloxBotWindow:
         connection_row = ttk.Frame(outer)
         connection_row.pack(fill="x", pady=(0, 4))
         ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
+        ttk.Button(connection_row, text="Load Studio scan", command=self.load_studio_scan).pack(side="right", padx=(6, 0))
         ttk.Button(connection_row, text="Refresh connection", command=self.refresh_connection).pack(side="right")
         ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=8)
 
@@ -181,6 +185,121 @@ class BloxBotWindow:
         self._connection_check_running = False
         self.connection.set(result)
         self._schedule_connection_check(3000)
+
+    def load_studio_scan(self):
+        """Load the latest read-only Studio report without blocking the Tkinter UI."""
+        if self._closing or self._studio_scan_fetch_running:
+            return
+        self._studio_scan_fetch_running = True
+        self.status.set("Loading the latest read-only Studio scan…")
+        threading.Thread(target=self._fetch_studio_scan, daemon=True).start()
+        self.root.after(100, self._poll_studio_scan)
+
+    def _fetch_studio_scan(self):
+        try:
+            with urlopen("http://127.0.0.1:8765/studio/scan/latest", timeout=3.0) as response:
+                if response.status != 200:
+                    raise OSError(f"HTTP {response.status}")
+                raw = response.read(2_000_001)
+            if len(raw) > 2_000_000:
+                raise ValueError("Studio scan report exceeds the 2 MB display limit.")
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict) or data.get("ok") is not True:
+                raise ValueError("The local service returned an invalid scan report.")
+
+            metadata = data.get("metadata") or {}
+            summary = data.get("summary") or {}
+            lines = [
+                "ROBLOX STUDIO — READ-ONLY SCAN",
+                "=" * 60,
+                f"Place ID: {metadata.get('place_id') if metadata.get('place_id') is not None else '—'}",
+                f"Game ID: {metadata.get('game_id') if metadata.get('game_id') is not None else '—'}",
+                f"Place version: {metadata.get('place_version') if metadata.get('place_version') is not None else '—'}",
+                f"Completed: {data.get('completed_at', '—')}",
+                "",
+                "SUMMARY",
+                "-" * 60,
+                f"Explorer objects: {summary.get('instance_count', 0)}",
+                f"Scripts found: {summary.get('script_count', 0)}",
+                f"Scripts analysed: {summary.get('analyzed_scripts', 0)}",
+                f"Scripts skipped: {summary.get('skipped_scripts', 0)}",
+                f"Warnings: {summary.get('warning_count', 0)}",
+                f"Review hints: {summary.get('info_count', 0)}",
+                f"Duplicate script groups: {summary.get('duplicate_script_group_count', 0)}",
+                "",
+                "SCRIPT ANALYSIS",
+                "-" * 60,
+            ]
+
+            for script in data.get("scripts", []):
+                lines.append(f"{script.get('class_name', 'Script')}: {script.get('path', '—')}")
+                lines.append(
+                    f"  {script.get('line_count', 0)} lines | "
+                    f"{script.get('byte_count', 0)} bytes | SHA-256 {script.get('sha256', '—')}"
+                )
+                findings = script.get("findings") or []
+                if not findings:
+                    lines.append("  No automated review hints.")
+                for finding in findings:
+                    lines.append(
+                        f"  [{finding.get('severity', 'info').upper()}] "
+                        f"Line {finding.get('line', '?')}: {finding.get('message', 'Review this script.')}"
+                    )
+                lines.append("")
+
+            skipped = data.get("skipped_scripts", [])
+            if skipped:
+                lines.extend(["SKIPPED SCRIPTS", "-" * 60])
+                for script in skipped:
+                    lines.append(f"  {script.get('path', '—')}: {script.get('reason', 'source unavailable')}")
+
+            duplicates = data.get("duplicate_script_groups", [])
+            if duplicates:
+                lines.extend(["", "EXACT SCRIPT DUPLICATES", "-" * 60])
+                for group in duplicates:
+                    lines.append("  =  ".join(group))
+
+            lines.extend(["", "EXPLORER INVENTORY", "-" * 60])
+            for item in data.get("inventory", []):
+                depth = max(0, min(20, int(item.get("depth", 0))))
+                indent = "  " * depth
+                lines.append(
+                    f"{indent}{item.get('name', '—')} "
+                    f"[{item.get('class_name', 'Instance')}] — {item.get('path', '—')}"
+                )
+
+            lines.extend([
+                "",
+                "Analysis is heuristic only: findings are review hints, not proof of a defect.",
+                "Raw script source is not retained by the local service after analysis.",
+                "No scripts or Studio objects were changed.",
+            ])
+            self._studio_scan_results.put(("success", "\n".join(lines)))
+        except HTTPError as exc:
+            if exc.code == 404:
+                message = "No completed Studio scan is available. Open Roblox Studio, connect BloxBot, then click Scan Explorer + scripts."
+            else:
+                message = f"Could not load Studio scan (HTTP {exc.code})."
+            self._studio_scan_results.put(("error", message))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            self._studio_scan_results.put(("error", f"Could not load Studio scan: {exc}"))
+
+    def _poll_studio_scan(self):
+        if self._closing:
+            return
+        try:
+            status, result = self._studio_scan_results.get_nowait()
+        except queue.Empty:
+            self.root.after(100, self._poll_studio_scan)
+            return
+
+        self._studio_scan_fetch_running = False
+        if status == "success":
+            self._write(self.output, result)
+            self.status.set("Latest Studio scan loaded. Analysis is read-only.")
+        else:
+            self.status.set("Studio scan unavailable.")
+            messagebox.showerror("Studio scan", result)
 
     def close(self):
         self._closing = True
