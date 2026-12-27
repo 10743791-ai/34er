@@ -107,6 +107,7 @@ local connected = false
 local failureLogged = false
 local connectionGeneration = 0
 local scanBusy = false
+local scanCancellationRequested = false
 
 local function setConnectionText(text)
     connectionLabel.Text = text
@@ -144,13 +145,18 @@ local function requestJson(url, payload)
     return data, nil
 end
 
-local function sendHeartbeat()
+local function sendHeartbeat(expectedGeneration)
     local data, requestError = requestJson(HEARTBEAT_URL, {
         studio_version = "BloxBot Studio Bridge v2",
         place_id = game.PlaceId,
         game_id = game.GameId,
         place_version = game.PlaceVersion,
     })
+
+    -- A request may finish after the user pressed Disconnect. Ignore stale replies.
+    if not running or connectionGeneration ~= expectedGeneration then
+        return nil
+    end
 
     if data and data.ok == true then
         if not connected then
@@ -177,6 +183,9 @@ end
 
 local function stopConnection()
     running = false
+    if scanBusy then
+        scanCancellationRequested = true
+    end
     connected = false
     failureLogged = false
     connectionGeneration += 1
@@ -198,8 +207,10 @@ local function startConnection()
 
     task.spawn(function()
         while running and connectionGeneration == myGeneration do
-            local success = sendHeartbeat()
-            if success then
+            local success = sendHeartbeat(myGeneration)
+            if success == nil then
+                break
+            elseif success then
                 retryDelay = RETRY_START_SECONDS
                 task.wait(HEARTBEAT_SECONDS)
             else
@@ -248,6 +259,8 @@ local function runReadOnlyScan()
     end
 
     scanBusy = true
+    scanCancellationRequested = false
+    local scanConnectionGeneration = connectionGeneration
     scanButton.Active = false
     scanButton.AutoButtonColor = false
     setScanText("Reading the Explorer tree. No project changes will be made…")
@@ -255,6 +268,14 @@ local function runReadOnlyScan()
     local scanId = nil
     local token = nil
     local success, scanError = pcall(function()
+        local function assertScanActive()
+            if scanCancellationRequested or not running or not connected
+                or connectionGeneration ~= scanConnectionGeneration then
+                error("Scan cancelled because the BloxBot connection was stopped or lost.", 0)
+            end
+        end
+
+        assertScanActive()
         local descendants = game:GetDescendants()
         if #descendants > MAX_INSTANCES then
             error("This place has " .. tostring(#descendants)
@@ -305,6 +326,7 @@ local function runReadOnlyScan()
         end
 
         local function sendChunk()
+            assertScanActive()
             if #chunkItems == 0 then
                 return
             end
@@ -342,6 +364,7 @@ local function runReadOnlyScan()
         end
 
         for index, instance in ipairs(descendants) do
+            assertScanActive()
             local pathOk, fullName = pcall(function()
                 return instance:GetFullName()
             end)
@@ -391,8 +414,10 @@ local function runReadOnlyScan()
         end
 
         sendChunk()
+        assertScanActive()
         setScanText("Analysing " .. tostring(analysedSourceCount) .. " script(s) locally…")
 
+        assertScanActive()
         local completed, completeError = requestJson(SCAN_COMPLETE_URL, {
             scan_id = scanId,
             token = token,
@@ -400,6 +425,7 @@ local function runReadOnlyScan()
         if not completed then
             error("Could not finish scan: " .. tostring(completeError))
         end
+        assertScanActive()
 
         local summary = completed.summary or {}
         setScanText(
