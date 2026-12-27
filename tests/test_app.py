@@ -32,18 +32,34 @@ class BloxBotHTTPTests(unittest.TestCase):
                 "game_id": None,
                 "place_version": None,
             })
+        with app.SCAN_LOCK:
+            app.ACTIVE_SCAN = None
+            app.LATEST_SCAN = None
 
-    def post(self, body, content_type="application/json"):
+    def post_path(self, path, data, content_type="application/json"):
+        body = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
         request = Request(
-            self.base + "/heartbeat",
+            self.base + path,
             data=body,
             headers={"Content-Type": content_type},
             method="POST",
         )
-        return urlopen(request, timeout=2)
+        return urlopen(request, timeout=3)
+
+    def post(self, body, content_type="application/json"):
+        return self.post_path("/heartbeat", body, content_type)
 
     def read_health(self):
         with urlopen(self.base + "/health", timeout=2) as response:
+            return json.loads(response.read())
+
+    def start_scan(self):
+        with self.post_path("/studio/scan/start", {
+            "studio_version": "test-plugin",
+            "place_id": 123,
+            "game_id": 456,
+            "place_version": 7,
+        }) as response:
             return json.loads(response.read())
 
     def test_health_endpoint_is_read_only(self):
@@ -113,6 +129,102 @@ class BloxBotHTTPTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as error:
             self.post(b" " * (app.MAX_BODY_BYTES + 1))
         self.assertEqual(error.exception.code, 413)
+
+    def test_scan_api_inventories_instances_and_analyzes_scripts(self):
+        started = self.start_scan()
+        payload = {
+            "scan_id": started["scan_id"],
+            "token": started["token"],
+            "sequence": 0,
+            "items": [
+                {"kind": "instance", "path": "Workspace.Part", "name": "Part",
+                 "class_name": "Part", "depth": 2},
+                {"kind": "script", "path": "ServerScriptService.Main",
+                 "class_name": "Script",
+                 "source": "-- TODO fix this\nwhile true do\n    print('running')\nend"},
+            ],
+        }
+        with self.post_path("/studio/scan/chunk", payload) as response:
+            chunk_result = json.loads(response.read())
+        self.assertEqual(chunk_result["next_sequence"], 1)
+
+        complete = {
+            "scan_id": started["scan_id"],
+            "token": started["token"],
+        }
+        with self.post_path("/studio/scan/complete", complete) as response:
+            self.assertEqual(response.status, 200)
+
+        with urlopen(self.base + "/studio/scan/latest", timeout=2) as response:
+            latest = json.loads(response.read())
+
+        self.assertEqual(latest["summary"]["instance_count"], 1)
+        self.assertEqual(latest["summary"]["script_count"], 1)
+        self.assertEqual(latest["summary"]["warning_count"], 1)
+        self.assertEqual(latest["inventory"][0]["name"], "Part")
+        self.assertEqual(latest["scripts"][0]["findings"][0]["code"], "todo-marker")
+        self.assertFalse(latest["source_retained"])
+        self.assertNotIn("source", json.dumps(latest))
+
+    def test_scan_requires_valid_token_and_ordered_chunks(self):
+        started = self.start_scan()
+        base = {"scan_id": started["scan_id"], "token": started["token"]}
+        item = {"kind": "instance", "path": "Workspace", "name": "Workspace",
+                "class_name": "Workspace", "depth": 1}
+        with self.assertRaises(HTTPError) as bad_token:
+            self.post_path("/studio/scan/chunk", {
+                **base, "token": "wrong", "sequence": 0, "items": [item]
+            })
+        self.assertEqual(bad_token.exception.code, 403)
+
+        with self.assertRaises(HTTPError) as bad_sequence:
+            self.post_path("/studio/scan/chunk", {
+                **base, "sequence": 1, "items": [item]
+            })
+        self.assertEqual(bad_sequence.exception.code, 409)
+
+        with self.post_path("/studio/scan/chunk", {
+            **base, "sequence": 0, "items": [item]
+        }) as response:
+            self.assertEqual(response.status, 200)
+
+    def test_scan_rejects_oversized_script_and_invalid_depth(self):
+        started = self.start_scan()
+        base = {"scan_id": started["scan_id"], "token": started["token"], "sequence": 0}
+        with self.assertRaises(HTTPError) as big_source:
+            self.post_path("/studio/scan/chunk", {
+                **base,
+                "items": [{
+                    "kind": "script", "path": "Main", "class_name": "Script",
+                    "source": "x" * (app.MAX_SCRIPT_SOURCE_BYTES + 1),
+                }],
+            })
+        self.assertEqual(big_source.exception.code, 400)
+
+        with self.assertRaises(HTTPError) as bad_depth:
+            self.post_path("/studio/scan/chunk", {
+                **base,
+                "items": [{
+                    "kind": "instance", "path": "Workspace", "name": "Workspace",
+                    "class_name": "Workspace", "depth": -1,
+                }],
+            })
+        self.assertEqual(bad_depth.exception.code, 400)
+
+    def test_completed_scan_expires_from_active_session(self):
+        started = self.start_scan()
+        with app.SCAN_LOCK:
+            app.ACTIVE_SCAN["created_monotonic"] = time.monotonic() - app.SCAN_SESSION_TIMEOUT_SECONDS - 1
+        with self.assertRaises(HTTPError) as error:
+            self.post_path("/studio/scan/complete", {
+                "scan_id": started["scan_id"], "token": started["token"]
+            })
+        self.assertEqual(error.exception.code, 410)
+
+    def test_latest_scan_is_missing_before_first_scan(self):
+        with self.assertRaises(HTTPError) as error:
+            urlopen(self.base + "/studio/scan/latest", timeout=2)
+        self.assertEqual(error.exception.code, 404)
 
     def test_unknown_route_is_404(self):
         with self.assertRaises(HTTPError) as error:
