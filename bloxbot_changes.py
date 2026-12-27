@@ -67,7 +67,11 @@ def apply_proposal(root, relative_path, proposed_text, approved=False):
     if original == proposed_text:
         raise ValueError("There are no changes to apply.")
     backup_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
-    backup_dir = root / BACKUP_DIR / backup_id
+    backup_base = root / BACKUP_DIR
+    if backup_base.is_symlink():
+        raise ValueError("The backup folder cannot be a symbolic link.")
+    backup_base.mkdir(exist_ok=True)
+    backup_dir = backup_base / backup_id
     backup_file = backup_dir / relative
     backup_file.parent.mkdir(parents=True, exist_ok=False)
     shutil.copy2(target, backup_file)
@@ -85,6 +89,8 @@ def apply_proposal(root, relative_path, proposed_text, approved=False):
 def list_backups(root):
     root = _project_root(root)
     folder = root / BACKUP_DIR
+    if folder.is_symlink():
+        raise ValueError("The backup folder cannot be a symbolic link.")
     if not folder.is_dir():
         return []
     return sorted(
@@ -100,7 +106,14 @@ def restore_backup(root, backup_id, approved=False):
     root = _project_root(root)
     if not backup_id or Path(backup_id).name != backup_id or backup_id in {".", ".."}:
         raise ValueError("Invalid backup selection.")
-    backup_root = (root / BACKUP_DIR).resolve(strict=False)
+    backup_base = root / BACKUP_DIR
+    if backup_base.is_symlink():
+        raise ValueError("The backup folder cannot be a symbolic link.")
+    backup_root = backup_base.resolve(strict=True)
+    try:
+        backup_root.relative_to(root)
+    except ValueError:
+        raise ValueError("Backup folder must remain inside the project.") from None
     backup_dir = (backup_root / backup_id).resolve(strict=True)
     try:
         backup_dir.relative_to(backup_root)
