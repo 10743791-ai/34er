@@ -21,7 +21,12 @@ local function sendHeartbeat()
             Url = URL,
             Method = "POST",
             Headers = { ["Content-Type"] = "application/json" },
-            Body = HttpService:JSONEncode({ studio_version = "Roblox Studio plugin" })
+            Body = HttpService:JSONEncode({
+                studio_version = "Roblox Studio plugin",
+                place_id = game.PlaceId,
+                game_id = game.GameId,
+                place_version = game.PlaceVersion
+            })
         })
     end)
     if ok and response.Success then
