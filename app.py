@@ -1,5 +1,4 @@
 """BloxBot local companion: bounded, local-only connection and scan service."""
-from collections import Counter
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock
@@ -403,6 +402,26 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "accepted_items": len(cleaned),
                          "next_sequence": next_sequence})
 
+    def _handle_scan_cancel(self):
+        global ACTIVE_SCAN
+        try:
+            data = self._read_json_body(MAX_BODY_BYTES)
+        except RequestError as exc:
+            self._send(exc.status, {"error": exc.error})
+            return
+
+        active, error = self._scan_auth(data)
+        if error:
+            self._send(error[0], {"error": error[1]})
+            return
+
+        with SCAN_LOCK:
+            if ACTIVE_SCAN is not active:
+                self._send(409, {"error": "scan_session_changed"})
+                return
+            ACTIVE_SCAN = None
+        self._send(200, {"ok": True, "cancelled": True})
+
     def _handle_scan_complete(self):
         global ACTIVE_SCAN, LATEST_SCAN
         try:
@@ -475,6 +494,8 @@ class Handler(BaseHTTPRequestHandler):
             self._handle_scan_chunk()
         elif self.path == "/studio/scan/complete":
             self._handle_scan_complete()
+        elif self.path == "/studio/scan/cancel":
+            self._handle_scan_cancel()
         else:
             self._send(404, {"error": "not_found"})
 
