@@ -17,9 +17,9 @@ local widgetInfo = DockWidgetPluginGuiInfo.new(
     false,
     false,
     340,
-    300,
+    360,
     280,
-    220
+    320
 )
 local widget = plugin:CreateDockWidgetPluginGuiAsync("BloxBotStudioPanel_v1", widgetInfo)
 widget.Title = "BloxBot"
