@@ -44,7 +44,28 @@ class BloxBotHTTPTests(unittest.TestCase):
         self.assertTrue(data["studio_connected"])
         self.assertEqual(data["studio_version"], "test")
 
-    def test_invalid_json_rejected(self):
+
+    def test_heartbeat_reports_place_metadata(self):
+        payload = json.dumps({
+            "studio_version": "test",
+            "place_id": 123,
+            "game_id": 456,
+            "place_version": 7
+        }).encode("utf-8")
+        with self.post(payload) as response:
+            self.assertEqual(response.status, 200)
+        with urlopen(self.base + "/health") as response:
+            data = json.loads(response.read())
+        self.assertEqual(data["place_id"], 123)
+        self.assertEqual(data["game_id"], 456)
+        self.assertEqual(data["place_version"], 7)
+
+    def test_invalid_place_metadata_rejected(self):
+        payload = b'{"place_id":"not-a-number"}'
+        with self.assertRaises(HTTPError) as error:
+            self.post(payload)
+        self.assertEqual(error.exception.code, 400)
+\n    def test_invalid_json_rejected(self):
         with self.assertRaises(HTTPError) as error:
             self.post(b"{bad")
         self.assertEqual(error.exception.code, 400)
