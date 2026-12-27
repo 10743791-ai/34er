@@ -8,6 +8,7 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 - [x] Health and heartbeat endpoints with strict JSON, content-type, and request-size validation.
 - [x] Heartbeat age is measured with a monotonic clock and expires after 25 seconds.
 - [x] Studio plugin reports connection transitions and retries with bounded backoff.
+- [x] Ignore late heartbeat responses from previous connection attempts and cancel active scans on disconnect.
 - [x] Unit tests cover API validation and connection expiry.
 - [ ] Verify localhost permission prompts and plugin behavior on the user's Windows PC.
 
