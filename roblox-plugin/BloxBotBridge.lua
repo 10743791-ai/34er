@@ -170,7 +170,7 @@ local function sendHeartbeat()
     connected = false
     failureLogged = true
     setConnectionText("Connection: offline — start app.py in Windows")
-    connectionButton.Text = "Retry connection"
+    connectionButton.Text = "Disconnect (retrying)"
     return false
 end
 
