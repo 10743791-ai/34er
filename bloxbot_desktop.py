@@ -7,6 +7,8 @@ import hashlib
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
+from urllib.request import urlopen
+import json
 
 from bloxbot_scan import scan_project
 from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
@@ -27,7 +29,9 @@ class BloxBotWindow:
         self.script_template = tk.StringVar(value="Server Script")
         self.reviewed_new_path = None
         self.reviewed_new_sha256 = None
+        self.connection = tk.StringVar(value='Studio: comprobando conexión local…')
         self._build()
+        self.root.after(500, self.refresh_connection)
 
     def _build(self):
         outer = ttk.Frame(self.root, padding=14)
@@ -41,6 +45,10 @@ class BloxBotWindow:
         ttk.Entry(choose, textvariable=self.folder).pack(side="left", fill="x", expand=True)
         ttk.Button(choose, text="Choose folder…", command=self.choose_folder).pack(side="left", padx=(8, 0))
         ttk.Button(choose, text="Scan project", command=self.scan).pack(side="left", padx=(8, 0))
+        connection_row = ttk.Frame(outer)
+        connection_row.pack(fill="x", pady=(0, 4))
+        ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
+        ttk.Button(connection_row, text="Refresh connection", command=self.refresh_connection).pack(side="right")
         ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=8)
 
         self.output = tk.Text(outer, wrap="word", height=10, state="disabled",
@@ -100,6 +108,33 @@ class BloxBotWindow:
         footer.pack(fill="x", pady=(8, 0))
         ttk.Label(footer, text="BloxBot prototype • No Luau code is executed").pack(side="left")
         ttk.Button(footer, text="Close", command=self.root.destroy).pack(side="right")
+
+
+    def refresh_connection(self):
+        """Read local companion health; never sends commands to Studio."""
+        try:
+            with urlopen("http://127.0.0.1:8765/health", timeout=1.2) as response:
+                if response.status != 200:
+                    raise OSError(f"HTTP {response.status}")
+                data = json.loads(response.read(8192).decode("utf-8"))
+            if data.get("app") != "BloxBot" or data.get("status") != "running":
+                raise ValueError("Unexpected response from local service")
+            if data.get("studio_connected"):
+                place = data.get("place_id")
+                game = data.get("game_id")
+                version = data.get("place_version")
+                self.connection.set(
+                    f"Studio: CONNECTED | Place ID: {place or '—'} | Game ID: {game or '—'} | Version: {version or '—'}"
+                )
+            else:
+                self.connection.set("Studio: NOT CONNECTED | Start app.py, then click BloxBot in Studio.")
+        except (OSError, ValueError, json.JSONDecodeError):
+            self.connection.set("BloxBot service: OFFLINE | Start app.py in the repository folder.")
+        finally:
+            try:
+                self.root.after(3000, self.refresh_connection)
+            except tk.TclError:
+                pass
 
     def choose_folder(self):
         selected = filedialog.askdirectory(title="Select your Roblox project folder")
