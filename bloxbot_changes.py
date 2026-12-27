@@ -1,14 +1,12 @@
-"""Safe, approval-gated edits for Luau project files.
-
-This module never executes Luau. Writes require an explicit approved=True flag.
-"""
+"""Approval-gated Luau file operations with atomic writes and recoverable backups."""
 import difflib
 import hashlib
 import os
 import shutil
+import tempfile
 import uuid
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ALLOWED_EXTENSIONS = {".lua", ".luau"}
 MAX_FILE_BYTES = 1_000_000
@@ -25,21 +23,86 @@ def _project_root(root):
 def _safe_target(root, relative_path):
     candidate_text = str(relative_path).replace("\\", "/")
     candidate = Path(candidate_text)
-    if candidate.is_absolute() or not candidate_text or any(part in {"", ".", ".."} for part in candidate.parts):
+    windows_candidate = PureWindowsPath(candidate_text)
+    if (
+        not candidate_text
+        or "\x00" in candidate_text
+        or candidate.is_absolute()
+        or windows_candidate.is_absolute()
+        or bool(windows_candidate.drive)
+        or any(part in {"", ".", ".."} for part in candidate.parts)
+        or any(part == ".." for part in windows_candidate.parts)
+    ):
         raise ValueError("Choose a relative file path inside the project.")
     if candidate.suffix.lower() not in ALLOWED_EXTENSIONS:
         raise ValueError("Only .lua and .luau files can be changed.")
+
     target = (root / candidate).resolve(strict=False)
     try:
         target.relative_to(root)
     except ValueError:
         raise ValueError("The target must stay inside the selected project.") from None
+
     current = root
     for part in candidate.parts:
         current = current / part
         if current.is_symlink():
             raise ValueError("Symbolic links are not allowed as edit targets.")
     return target, candidate.as_posix()
+
+
+def _sha256(content):
+    return hashlib.sha256(content).hexdigest()
+
+
+def _write_temp(target, content):
+    """Write beside target so os.replace remains on the same filesystem."""
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.bloxbot-",
+        suffix=".tmp",
+        dir=str(target.parent),
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return temporary
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+def _atomic_write(target, content):
+    temporary = _write_temp(target, content)
+    try:
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _store_backup(root, relative, content):
+    backup_base = root / BACKUP_DIR
+    if backup_base.is_symlink():
+        raise ValueError("The backup folder cannot be a symbolic link.")
+    backup_base.mkdir(exist_ok=True)
+    backup_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
+    backup_dir = backup_base / backup_id
+    backup_dir.mkdir()
+    backup_file = backup_dir / relative
+    try:
+        backup_file.parent.mkdir(parents=True, exist_ok=True)
+        with backup_file.open("xb") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if _sha256(backup_file.read_bytes()) != _sha256(content):
+            raise OSError("Backup verification failed.")
+    except Exception:
+        shutil.rmtree(backup_dir, ignore_errors=True)
+        raise
+    return backup_id, backup_file
 
 
 def make_diff(relative_path, original, proposed):
@@ -55,7 +118,8 @@ def preview_new_script(root, relative_path, proposed_text):
     """Validate and show a diff for a script that does not exist yet."""
     if not isinstance(proposed_text, str):
         raise ValueError("Proposed content must be text.")
-    if len(proposed_text.encode("utf-8")) > MAX_FILE_BYTES:
+    content = proposed_text.encode("utf-8")
+    if len(content) > MAX_FILE_BYTES:
         raise ValueError("The proposed file exceeds the 1 MB safety limit.")
     root = _project_root(root)
     target, relative = _safe_target(root, relative_path)
@@ -74,76 +138,100 @@ def create_script(root, relative_path, proposed_text, approved=False, expected_p
         raise PermissionError("Explicit approval is required before creating a script.")
     if not isinstance(proposed_text, str):
         raise ValueError("Proposed content must be text.")
-    content_bytes = proposed_text.encode("utf-8")
-    if len(content_bytes) > MAX_FILE_BYTES:
+    content = proposed_text.encode("utf-8")
+    if len(content) > MAX_FILE_BYTES:
         raise ValueError("The proposed file exceeds the 1 MB safety limit.")
-    proposed_hash = hashlib.sha256(content_bytes).hexdigest()
+    proposed_hash = _sha256(content)
     if expected_proposed_sha256 is not None and proposed_hash != expected_proposed_sha256:
         raise ValueError("The proposed content changed after review. Preview it again before approving.")
+
     root = _project_root(root)
     target, relative = _safe_target(root, relative_path)
     if not target.parent.is_dir():
         raise ValueError("The destination folder must already exist inside the project.")
-    if target.exists():
-        raise FileExistsError("A file already exists at this path. BloxBot will not overwrite it.")
+
+    created = False
     try:
-        with target.open("x", encoding="utf-8", newline="") as handle:
-            handle.write(proposed_text)
+        with target.open("xb") as handle:
+            created = True
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        saved_hash = _sha256(target.read_bytes())
+        if saved_hash != proposed_hash:
+            raise OSError("Created file verification failed.")
     except FileExistsError:
         raise FileExistsError("A file already exists at this path. BloxBot will not overwrite it.") from None
-    saved_hash = hashlib.sha256(target.read_bytes()).hexdigest()
-    if saved_hash != proposed_hash:
-        target.unlink(missing_ok=True)
-        raise OSError("Created file verification failed; the incomplete file was removed.")
+    except Exception:
+        if created:
+            target.unlink(missing_ok=True)
+        raise
     return {"target": relative, "sha256": saved_hash}
 
 
 def apply_proposal(root, relative_path, proposed_text, approved=False, expected_original_sha256=None):
+    """Back up, then atomically replace an existing file after approval."""
     if approved is not True:
         raise PermissionError("Explicit approval is required before writing.")
     if not isinstance(proposed_text, str):
         raise ValueError("Proposed content must be text.")
-    if len(proposed_text.encode("utf-8")) > MAX_FILE_BYTES:
+    proposed_bytes = proposed_text.encode("utf-8")
+    if len(proposed_bytes) > MAX_FILE_BYTES:
         raise ValueError("The proposed file exceeds the 1 MB safety limit.")
+
     root = _project_root(root)
     target, relative = _safe_target(root, relative_path)
     if not target.is_file():
         raise ValueError("The target file must already exist. Create it manually for now.")
     if target.stat().st_size > MAX_FILE_BYTES:
         raise ValueError("The existing file exceeds the 1 MB safety limit.")
+
     original_bytes = target.read_bytes()
-    original_hash = hashlib.sha256(original_bytes).hexdigest()
+    original_hash = _sha256(original_bytes)
     if expected_original_sha256 is not None and original_hash != expected_original_sha256:
         raise ValueError("The file changed after the diff was reviewed. Preview the diff again before approving.")
     try:
-        original = original_bytes.decode("utf-8")
+        original_text = original_bytes.decode("utf-8")
     except UnicodeDecodeError:
         raise ValueError("The target file is not valid UTF-8 text.") from None
-    if original == proposed_text:
+    if original_text == proposed_text:
         raise ValueError("There are no changes to apply.")
-    backup_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "_" + uuid.uuid4().hex[:8]
-    backup_base = root / BACKUP_DIR
-    if backup_base.is_symlink():
-        raise ValueError("The backup folder cannot be a symbolic link.")
-    backup_base.mkdir(exist_ok=True)
-    backup_dir = backup_base / backup_id
-    backup_file = backup_dir / relative
-    backup_file.parent.mkdir(parents=True, exist_ok=False)
-    shutil.copy2(target, backup_file)
+
+    backup_id, backup_file = _store_backup(root, relative, original_bytes)
+    temporary = None
+    replaced = False
     try:
-        temporary = target.with_name(target.name + ".bloxbot-tmp")
-        temporary.write_text(proposed_text, encoding="utf-8", newline="")
+        temporary = _write_temp(target, proposed_bytes)
+
+        # Detect a concurrent edit made while the backup/temp file was prepared.
+        if _sha256(target.read_bytes()) != original_hash:
+            raise ValueError("The file changed during approval. Review the diff again before applying.")
+
         os.replace(temporary, target)
-        saved_hash = hashlib.sha256(target.read_bytes()).hexdigest()
-        expected_saved_hash = hashlib.sha256(proposed_text.encode("utf-8")).hexdigest()
-        if saved_hash != expected_saved_hash:
-            shutil.copy2(backup_file, target)
-            raise OSError("Saved content verification failed; original file was restored from backup.")
+        replaced = True
+        saved_hash = _sha256(target.read_bytes())
+        if saved_hash != _sha256(proposed_bytes):
+            raise OSError("Saved content verification failed.")
     except Exception:
-        if temporary.exists():
-            temporary.unlink()
+        if replaced:
+            try:
+                _atomic_write(target, original_bytes)
+            except OSError as rollback_error:
+                raise OSError(
+                    "The write failed and automatic rollback also failed. "
+                    f"The verified original is preserved at: {backup_file}"
+                ) from rollback_error
         raise
-    return {"target": relative, "backup_id": backup_id, "backup_file": str(backup_file), "sha256": saved_hash}
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+    return {
+        "target": relative,
+        "backup_id": backup_id,
+        "backup_file": str(backup_file),
+        "sha256": saved_hash,
+    }
 
 
 def list_backups(root):
@@ -154,18 +242,30 @@ def list_backups(root):
     if not folder.is_dir():
         return []
     return sorted(
-        [p for p in folder.iterdir() if p.is_dir() and not p.is_symlink()],
-        key=lambda p: p.name,
+        [path for path in folder.iterdir() if path.is_dir() and not path.is_symlink()],
+        key=lambda path: path.name,
         reverse=True,
     )
 
 
 def restore_backup(root, backup_id, approved=False):
+    """Restore a verified backup, first preserving the current file for undo."""
     if approved is not True:
         raise PermissionError("Explicit approval is required before restoring.")
     root = _project_root(root)
-    if not backup_id or Path(backup_id).name != backup_id or backup_id in {".", ".."}:
+
+    windows_backup_id = PureWindowsPath(str(backup_id))
+    if (
+        not backup_id
+        or Path(backup_id).name != backup_id
+        or "/" in str(backup_id)
+        or "\\" in str(backup_id)
+        or windows_backup_id.drive
+        or windows_backup_id.is_absolute()
+        or backup_id in {".", ".."}
+    ):
         raise ValueError("Invalid backup selection.")
+
     backup_base = root / BACKUP_DIR
     if backup_base.is_symlink():
         raise ValueError("The backup folder cannot be a symbolic link.")
@@ -174,6 +274,7 @@ def restore_backup(root, backup_id, approved=False):
         backup_root.relative_to(root)
     except ValueError:
         raise ValueError("Backup folder must remain inside the project.") from None
+
     backup_dir = (backup_root / backup_id).resolve(strict=True)
     try:
         backup_dir.relative_to(backup_root)
@@ -181,20 +282,54 @@ def restore_backup(root, backup_id, approved=False):
         raise ValueError("Backup must belong to this project.") from None
     if not backup_dir.is_dir() or backup_dir.is_symlink():
         raise ValueError("Selected backup is not a folder.")
-    files = [p for p in backup_dir.rglob("*") if p.is_file() and not p.is_symlink()]
+
+    files = [path for path in backup_dir.rglob("*") if path.is_file() and not path.is_symlink()]
     if len(files) != 1:
         raise ValueError("Backup is incomplete or ambiguous.")
     backup_file = files[0]
-    relative = backup_file.relative_to(backup_dir)
-    target, _ = _safe_target(root, relative.as_posix())
+    current = backup_dir
+    for part in backup_file.relative_to(backup_dir).parts:
+        current = current / part
+        if current.is_symlink():
+            raise ValueError("Symbolic links are not allowed inside backups.")
+
+    relative = backup_file.relative_to(backup_dir).as_posix()
+    target, _ = _safe_target(root, relative)
+    if backup_file.stat().st_size > MAX_FILE_BYTES:
+        raise ValueError("Selected backup exceeds the 1 MB safety limit.")
+
+    restore_bytes = backup_file.read_bytes()
+    try:
+        restore_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("Selected backup is not valid UTF-8 text.") from None
+
     target.parent.mkdir(parents=True, exist_ok=True)
+    current_bytes = None
     if target.exists():
         if target.is_symlink() or not target.is_file():
             raise ValueError("Restore target is not a regular file.")
         if target.stat().st_size > MAX_FILE_BYTES:
             raise ValueError("Current target exceeds the 1 MB safety limit.")
-    restore_copy = backup_file.read_bytes()
-    temporary = target.with_name(target.name + ".bloxbot-restore-tmp")
-    temporary.write_bytes(restore_copy)
-    os.replace(temporary, target)
-    return relative.as_posix()
+        current_bytes = target.read_bytes()
+        try:
+            current_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("Current target is not valid UTF-8 text.") from None
+
+    # Every restore is itself reversible: preserve the file being replaced.
+    if current_bytes is not None:
+        _store_backup(root, relative, current_bytes)
+
+    replaced = False
+    try:
+        _atomic_write(target, restore_bytes)
+        replaced = True
+        if _sha256(target.read_bytes()) != _sha256(restore_bytes):
+            raise OSError("Restored content verification failed.")
+    except Exception:
+        if replaced and current_bytes is not None:
+            _atomic_write(target, current_bytes)
+        raise
+
+    return relative
