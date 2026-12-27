@@ -134,6 +134,7 @@ def analyze_scripts(records):
     )
     return {
         "scripts": reports,
+        "truncated_finding_count": sum(report["findings_truncated"] for report in reports),
         "skipped_scripts": skipped,
         "duplicate_script_groups": duplicate_groups,
         "finding_counts": {
