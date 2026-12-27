@@ -9,7 +9,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 - Studio plugin can connect/disconnect and retries on a timed heartbeat.
 - Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
 - A lightweight desktop window lets you choose a project folder and view scan results.
-- Automated tests cover the local API and scanner.
+- Automated tests cover the local API, scanner, guarded edits, backup/restore, and stale-preview protection.
 - No paid AI API or third-party Python package is required for these features.
 
 ## Requirements
@@ -72,7 +72,7 @@ py -m unittest discover -s tests -v
 - The local service is not exposed to the public internet.
 - The current Studio plugin only sends a heartbeat; it does not read or change scripts inside Studio.
 - The scanner reads files only from the folder explicitly supplied by the user.
-- Script generation, diffs, approvals, backups, rollback, project memory, AI, and Discord integration are not yet implemented in this repository.
+- Automatic AI script generation, project memory, optional AI provider, and Discord integration are not yet implemented. The desktop prototype supports manual proposals, diffs, approval-gated edits, backups, and restore.
 - Never commit passwords, API keys, or private credentials.
 - The old Discord bot repository is separate and must remain untouched.
 
@@ -83,10 +83,10 @@ The desktop app now includes a guarded editing workflow for an **existing** .lua
 1. Scan the project and choose a listed script.
 2. Load its current text, then edit the proposal in the lower editor.
 3. Preview the unified diff. Review the removed (-) and added (+) lines.
-4. Only click **Apply approved change** after reviewing the diff and confirming the approval prompt.
+4. Only click **Apply approved change** after reviewing the diff and confirming the approval prompt. BloxBot checks that the original file has not changed since the preview; if it has, the operation is rejected and you must preview again.
 5. BloxBot saves the original file under `.bloxbot_backups` before replacing it.
 6. Use **Restore selected backup** to restore a previous version after confirming.
 
-Safety limits: this workflow does not execute Luau, does not create new scripts, rejects paths outside the selected project and symbolic links, and limits each file to 1 MB. Backups are stored inside the selected project folder. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
+Safety limits: this workflow does not execute Luau, does not create new scripts, rejects paths outside the selected project and symbolic links, and limits each file to 1 MB. Backups are stored inside the selected project folder. After writing, BloxBot verifies the saved file hash. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
 
 See [the roadmap](docs/ROADMAP.md) for the next milestones.
