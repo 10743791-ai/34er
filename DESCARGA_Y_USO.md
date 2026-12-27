@@ -33,8 +33,10 @@ No necesitas instalar paquetes de Python ni introducir tarjeta bancaria. Python 
 
 - Abre PowerShell en la carpeta extraída y ejecuta `py -3 --version`.
 - Si Windows dice que no reconoce `py`, instala Python 3.10 o posterior y habilita el Python Launcher durante la instalación.
-- Si aparece un error del puerto `8765`, comprueba que no haya otra aplicación ocupándolo.
-- El registro del servicio, si se necesita revisar un fallo de inicio, se guarda en el archivo temporal `bloxbot-service.log` de Windows.
+- Si BloxBot indica que falta Tkinter o Tcl/Tk, abre el instalador de Python, selecciona **Modify/Modificar** y habilita **Tcl/Tk and IDLE**. Si esa opción no aparece, instala Python desde python.org con Tcl/Tk e IDLE incluidos.
+- Si aparece un error del puerto `8765`, cierra la otra aplicación que lo esté usando y vuelve a iniciar BloxBot. BloxBot no termina procesos ajenos.
+- El iniciador comprueba Python y Tcl/Tk antes de abrir la ventana. Los errores y la salida de inicio se guardan en `%TEMP%\bloxbot-service.log`; puedes abrir esa ruta desde el Explorador pegándola en la barra de direcciones.
+- Si falta `app.py` o `bloxbot_desktop.py`, extrae de nuevo el ZIP completo en una carpeta nueva y ejecuta `INICIAR_BLOXBOT.bat` desde esa carpeta.
 
 ## Seguridad y límites
 

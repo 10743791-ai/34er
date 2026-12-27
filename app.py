@@ -528,14 +528,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    print(f"BloxBot local companion: http://{HOST}:{PORT}")
-    print("Local-only mode. Scan data stays in memory and script source is discarded after analysis.")
-    print("Stop with Ctrl+C.")
+    print(f"Servicio local de BloxBot: http://{HOST}:{PORT}")
+    print("Modo local. Los datos del análisis permanecen en memoria y el código fuente se descarta al terminar.")
+    print("Para detenerlo, pulsa Ctrl+C.")
     server = LocalServer((HOST, PORT), Handler)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nStopping BloxBot...")
+        print("\nDeteniendo BloxBot...")
     finally:
         server.server_close()
 

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import queue
+import sys
 import tempfile
 import threading
 import tkinter as tk
@@ -1147,7 +1148,16 @@ class BloxBotWindow:
 
 
 def main():
-    root = tk.Tk()
+    try:
+        root = tk.Tk()
+    except tk.TclError as exc:
+        print(
+            "No se pudo iniciar la interfaz gráfica de BloxBot. "
+            "Repara Python incluyendo Tcl/Tk e IDLE. "
+            f"Detalle: {exc}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from exc
     BloxBotWindow(root)
     root.mainloop()
 
