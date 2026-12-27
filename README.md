@@ -11,7 +11,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 - Raw script source is used only in memory for local analysis, then discarded. The latest report (without raw source) is kept in memory until the companion closes or a newer scan replaces it.
 - Consecutive Studio scans are compared by script path and SHA-256 only. BloxBot reports added, removed, modified, unchanged, unavailable, and recovered scripts without retaining previous source text; the baseline is memory-only and resets when the companion closes.
 - Studio plugin can connect/disconnect, reports connection state changes, and automatically retries failed localhost requests with backoff (5–30 seconds); normal heartbeats run every 15 seconds.
-- Read-only Luau scanner inventories `.lua` and `.luau` files, prunes ignored folders, reports oversized/unreadable files, and detects exact duplicates by SHA-256.
+- Read-only Luau scanner inventories `.lua` and `.luau` files, prunes ignored folders, reports oversized/unreadable files, detects exact duplicates by SHA-256, and adds offline heuristic review hints for `loadstring`, legacy scheduling calls, TODO markers, empty scripts, and possible busy loops. Findings are review hints, not compiler errors or proof of defects.
 - Desktop connection checks run in a worker thread so slow localhost responses do not freeze the Tkinter window.
 - The desktop window can load and export the latest Studio scan report as JSON. Export is user-initiated, runs off the UI thread, uses an atomic file replacement, and strips script source and authentication-token fields before saving. It also lets you scan local project folders, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates.
 - Automated tests cover API validation/timeout, scanning, guarded edits, atomic writes, backup integrity, reversible restores, and stale-preview protection.
@@ -54,7 +54,7 @@ py -3 bloxbot_desktop.py
 The desktop window checks the local companion every 3 seconds and displays whether Studio is connected, along with the Place ID, Game ID, and place version. Use **Refresh connection** to check immediately. Click **Load Studio scan** to display the latest report. The report is read-only.
 Click **Export Studio report** to save the latest completed Studio report as JSON. Choose the destination yourself. The exported file includes metadata, inventory, hashes, findings, and scan differences, but excludes script source and authentication tokens. Treat the remaining project names and paths as private information.
 
-Click **Choose folder…**, select your project folder, then click **Scan project**. The window lists Luau files and exact duplicates. It does not modify the project.
+Click **Choose folder…**, select your project folder, then click **Scan project**. The window lists Luau files, exact duplicates, and static review hints with line numbers. It does not modify or execute the project.
 
 ## 4. Scan a Roblox project from PowerShell
 
@@ -84,6 +84,7 @@ py -m unittest discover -s tests -v
 - The companion analyses script text in memory, discards raw source after analysis, and retains only the latest report in memory. Closing `app.py` clears that report.
 - Exporting a Studio report is optional and starts only when you choose a destination. The export strips keys named `source`, `script_source`, `raw_source`, and `token`; exported metadata and Explorer paths can still identify parts of your project, so store the file privately.
 - The scanner reads files only from the folder explicitly supplied by the user.
+- Local static review reads UTF-8 `.lua` and `.luau` files up to 1 MB each. It uses lightweight text heuristics, does not compile or execute Luau, and does not save source text in its report. A hint may be a false positive and should be checked manually.
 - Automatic AI code generation, project memory, optional AI provider, and Discord integration are not yet implemented. Script creation uses code that you enter manually; editing existing scripts has backup and restore support.
 - Never commit passwords, API keys, or private credentials.
 - The old Discord bot repository is separate and must remain untouched.
