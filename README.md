@@ -8,8 +8,8 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 - Health endpoint reports whether the Studio plugin has sent a recent heartbeat.
 - Studio plugin can connect/disconnect and retries on a timed heartbeat.
 - Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
-- A lightweight desktop window lets you choose a project folder and view scan results.
-- Automated tests cover the local API, scanner, guarded edits, backup/restore, and stale-preview protection.
+- A lightweight desktop window lets you scan projects, edit existing scripts with approval, and create new `.lua`/`.luau` scripts after reviewing a diff.
+- Automated tests cover the local API, scanner, guarded edits, new-script creation, backup/restore, and stale-preview protection.
 - No paid AI API or third-party Python package is required for these features.
 
 ## Requirements
@@ -87,6 +87,6 @@ The desktop app now includes a guarded editing workflow for an **existing** .lua
 5. BloxBot saves the original file under `.bloxbot_backups` before replacing it.
 6. Use **Restore selected backup** to restore a previous version after confirming.
 
-Safety limits: this workflow does not execute Luau, does not create new scripts, rejects paths outside the selected project and symbolic links, and limits each file to 1 MB. Backups are stored inside the selected project folder. After writing, BloxBot verifies the saved file hash. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
+Safety limits: this workflow does not execute Luau, never overwrites existing files during creation, requires an existing destination folder, and rejects paths outside the selected project and symbolic links, and limits each file to 1 MB. Backups are stored inside the selected project folder. After writing, BloxBot verifies the saved file hash. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
 
 See [the roadmap](docs/ROADMAP.md) for the next milestones.
