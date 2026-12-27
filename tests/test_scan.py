@@ -18,6 +18,34 @@ class BloxBotScannerTests(unittest.TestCase):
             self.assertTrue(result["read_only"])
             self.assertTrue((root / "not_script.txt").exists())
 
+    def test_runs_static_review_without_retaining_source(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "review.luau").write_text(
+                "-- TODO: review this later\\nlocal fn = loadstring(code)\\n",
+                encoding="utf-8",
+            )
+            result = scan_project(root)
+            self.assertEqual(result["script_count"], 1)
+            self.assertEqual(result["finding_counts"], {"warning": 1, "info": 1})
+            report = result["analysis"][0]
+            self.assertEqual(report["path"], "review.luau")
+            self.assertEqual(
+                {finding["code"] for finding in report["findings"]},
+                {"todo-marker", "dynamic-code"},
+            )
+            self.assertNotIn("source", report)
+            self.assertTrue(result["read_only"])
+
+    def test_reports_non_utf8_script_as_unreadable(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            invalid = root / "invalid.lua"
+            invalid.write_bytes(b"\\xff\\xfe\\xfa")
+            result = scan_project(root)
+            self.assertEqual(result["script_count"], 0)
+            self.assertEqual(result["unreadable_files"], [str(invalid)])
+
     def test_prunes_hidden_dependency_and_symlink_directories(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
