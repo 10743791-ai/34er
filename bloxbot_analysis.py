@@ -77,18 +77,32 @@ def analyze_source(path, class_name, source):
                     "message": message,
                 })
 
-    if re.search(r"\bwhile\s+true\s+do\b", source) and not re.search(
-        r"\btask\.wait\s*\(|(?<![\w.])wait\s*\(|:Wait\s*\(|\.Heartbeat:Wait\s*\(",
-        source,
-    ):
-        match = re.search(r"\bwhile\s+true\s+do\b", source)
-        line_number = source.count("\n", 0, match.start()) + 1
-        add_finding({
-            "code": "possible-busy-loop",
-            "severity": "warning",
-            "line": line_number,
-            "message": "Infinite loop has no obvious yield; review to avoid freezing or high CPU use.",
-        })
+    loop_match = re.search(r"\bwhile\s+true\s+do\b", source)
+    if loop_match:
+        loop_line_index = source.count("\n", 0, loop_match.start())
+        loop_line = lines[loop_line_index]
+        loop_indent = len(loop_line) - len(loop_line.lstrip(" \t"))
+        body_lines = []
+        for body_line in lines[loop_line_index + 1:]:
+            end_match = re.match(r"^([ \t]*)end\b", body_line)
+            if end_match:
+                end_indent = len(end_match.group(1))
+                if end_indent <= loop_indent:
+                    break
+            body_lines.append(body_line)
+
+        loop_body = "\n".join(body_lines)
+        has_obvious_yield = re.search(
+            r"\btask\.wait\s*\(|(?<![\w.])wait\s*\(|:Wait\s*\(|\.Heartbeat:Wait\s*\(",
+            loop_body,
+        )
+        if not has_obvious_yield:
+            add_finding({
+                "code": "possible-busy-loop",
+                "severity": "warning",
+                "line": loop_line_index + 1,
+                "message": "Infinite loop has no obvious yield; review to avoid freezing or high CPU use.",
+            })
 
     return {
         "path": path,
