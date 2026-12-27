@@ -27,6 +27,8 @@ class BloxBotWindow:
         self.selected_script = tk.StringVar()
         self.selected_backup = tk.StringVar()
         self.reviewed_sha256 = None
+        self.reviewed_proposal_sha256 = None
+        self.reviewed_script_path = None
         self.new_script_path = tk.StringVar()
         self.script_template = tk.StringVar(value="Server Script")
         self.reviewed_new_path = None
@@ -194,6 +196,12 @@ class BloxBotWindow:
         selected = filedialog.askdirectory(title="Select your Roblox project folder")
         if selected:
             self.folder.set(selected)
+            self.reviewed_sha256 = None
+            self.reviewed_proposal_sha256 = None
+            self.reviewed_script_path = None
+            self.reviewed_new_path = None
+            self.reviewed_new_sha256 = None
+            self._write(self.diff_output, "Select a script and preview changes.")
             self.status.set("Folder selected. Click Scan project.")
             self.script_box["values"] = ()
             self.backup_box["values"] = ()
@@ -223,6 +231,12 @@ class BloxBotWindow:
         lines.extend(["", "EXACT DUPLICATES", "-" * 50])
         for group in result["duplicate_groups"] or [["None found."]]:
             lines.append("  • " + "  =  ".join(group))
+        if result["skipped_large_files"]:
+            lines.extend(["", "SKIPPED LARGE FILES", "-" * 50])
+            lines.extend(f"  • {name}" for name in result["skipped_large_files"])
+        if result["unreadable_files"]:
+            lines.extend(["", "UNREADABLE FILES", "-" * 50])
+            lines.extend(f"  • {name}" for name in result["unreadable_files"])
         lines.append("\nScanning is read-only. Editing requires a separate approval.")
         self._write(self.output, "\n".join(lines))
         self.script_box["values"] = result["scripts"]
@@ -251,55 +265,102 @@ class BloxBotWindow:
             messagebox.showerror("Cannot load script", str(exc))
 
     def preview_diff(self):
+        """Review the exact original file and proposed text before approval."""
+        self.reviewed_sha256 = None
+        self.reviewed_proposal_sha256 = None
+        self.reviewed_script_path = None
+        self.reviewed_new_path = None
+        self.reviewed_new_sha256 = None
         try:
             root = self._root()
             relative = self.selected_script.get()
             if not relative:
                 raise ValueError("Choose and load a script first.")
-            target = (root / relative).resolve(strict=True)
+
+            unresolved_target = root / relative
+            if unresolved_target.is_symlink():
+                raise ValueError("Symbolic links are not allowed as edit targets.")
+            target = unresolved_target.resolve(strict=True)
             target.relative_to(root)
-            original = target.read_text(encoding="utf-8")
+            if target.suffix.lower() not in {".lua", ".luau"} or not target.is_file():
+                raise ValueError("Choose a regular .lua or .luau script.")
+
+            original_bytes = target.read_bytes()
+            if len(original_bytes) > 1_000_000:
+                raise ValueError("File exceeds the 1 MB safety limit.")
+            original = original_bytes.decode("utf-8")
             proposed = self.proposal.get("1.0", "end-1c")
             diff = make_diff(relative, original, proposed)
-            self.reviewed_sha256 = hashlib.sha256(target.read_bytes()).hexdigest()
+
+            self.reviewed_sha256 = hashlib.sha256(original_bytes).hexdigest()
+            self.reviewed_proposal_sha256 = hashlib.sha256(proposed.encode("utf-8")).hexdigest()
+            self.reviewed_script_path = relative
             self._write(self.diff_output, diff or "No differences.")
-            self.status.set("Diff preview generated. Review every change before applying.")
-        except (OSError, ValueError) as exc:
+            self.status.set("Diff preview ready. Review this exact diff before applying.")
+            return True
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            self.reviewed_sha256 = None
+            self.reviewed_proposal_sha256 = None
+            self.reviewed_script_path = None
+            self._write(self.diff_output, "Preview unavailable. No changes are approved.")
             messagebox.showerror("Cannot create diff", str(exc))
+            return False
 
     def apply_change(self):
         try:
             root = self._root()
             relative = self.selected_script.get()
-            if not relative:
-                raise ValueError("Choose a script first.")
-            self.preview_diff()
+            if (
+                not relative
+                or self.reviewed_script_path != relative
+                or self.reviewed_sha256 is None
+                or self.reviewed_proposal_sha256 is None
+            ):
+                raise ValueError("Preview the diff for this exact script before approving the change.")
+
+            proposed = self.proposal.get("1.0", "end-1c")
+            proposed_hash = hashlib.sha256(proposed.encode("utf-8")).hexdigest()
+            if proposed_hash != self.reviewed_proposal_sha256:
+                raise ValueError("The proposed code changed after preview. Preview the diff again.")
+
+            unresolved_target = root / relative
+            if unresolved_target.is_symlink():
+                raise ValueError("Symbolic links are not allowed as edit targets.")
+            target = unresolved_target.resolve(strict=True)
+            target.relative_to(root)
+            current_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+            if current_hash != self.reviewed_sha256:
+                raise ValueError("The original file changed after preview. Review a new diff before applying.")
+
             if self.diff_output.get("1.0", "end-1c") == "No differences.":
+                self.status.set("No changes to apply.")
                 return
+
             approved = messagebox.askyesno(
                 "Confirm file modification",
                 f"Apply the reviewed proposal to:\n{relative}\n\n"
-                "A backup will be created first. This action changes your project file. Continue?"
+                "A verified backup will be created first. This action changes your project file. Continue?"
             )
             if not approved:
                 self.status.set("Change cancelled. Original file remains unchanged.")
                 return
-            if self.reviewed_sha256 is None:
-                raise ValueError("Preview the diff again before applying this proposal.")
+
             result = apply_proposal(
-                root, relative, self.proposal.get("1.0", "end-1c"),
+                root, relative, proposed,
                 approved=True, expected_original_sha256=self.reviewed_sha256
             )
             self.reviewed_sha256 = None
+            self.reviewed_proposal_sha256 = None
+            self.reviewed_script_path = None
             self.status.set(f"Applied {result['target']}. Backup: {result['backup_id']}")
-            messagebox.showinfo("Change applied", f"Backup created:\n{result['backup_file']}")
+            messagebox.showinfo("Change applied", f"Verified backup created:\n{result['backup_file']}")
             self.refresh_backups()
             self.preview_diff()
         except (OSError, ValueError, PermissionError) as exc:
             self.reviewed_sha256 = None
+            self.reviewed_proposal_sha256 = None
+            self.reviewed_script_path = None
             messagebox.showerror("Change not applied", str(exc))
-
-
 
     def insert_template(self):
         templates = {
@@ -325,6 +386,9 @@ class BloxBotWindow:
             ),
         }
         path, source = templates[self.script_template.get()]
+        self.reviewed_sha256 = None
+        self.reviewed_proposal_sha256 = None
+        self.reviewed_script_path = None
         self.new_script_path.set(path)
         self.proposal.delete("1.0", "end")
         self.proposal.insert("1.0", source)
@@ -333,6 +397,9 @@ class BloxBotWindow:
         self.status.set(f"{self.script_template.get()} template inserted. Check the path and code before previewing.")
 
     def preview_new(self):
+        self.reviewed_sha256 = None
+        self.reviewed_proposal_sha256 = None
+        self.reviewed_script_path = None
         try:
             result = preview_new_script(self._root(), self.new_script_path.get().strip(),
                                         self.proposal.get("1.0", "end-1c"))
