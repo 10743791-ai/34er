@@ -1,0 +1,149 @@
+"""SARIF 2.1.0 export for BloxBot's static review findings.
+
+Only finding metadata is exported. Script source, hashes, tokens, and place
+metadata are deliberately not copied into the SARIF document.
+"""
+from urllib.parse import quote
+
+
+SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
+RULE_DETAILS = {
+    "dynamic-code": (
+        "Dynamic code execution",
+        "The script uses loadstring().",
+        "Review dynamic code execution and its trust boundaries.",
+    ),
+    "legacy-wait": (
+        "Legacy wait scheduling",
+        "The script uses wait().",
+        "Consider task.wait() for modern scheduling where appropriate.",
+    ),
+    "legacy-spawn": (
+        "Legacy spawn scheduling",
+        "The script uses spawn().",
+        "Consider task.spawn() where appropriate.",
+    ),
+    "legacy-delay": (
+        "Legacy delay scheduling",
+        "The script uses delay().",
+        "Consider task.delay() where appropriate.",
+    ),
+    "todo-marker": (
+        "Unresolved comment marker",
+        "The script contains a TODO, FIXME, or HACK comment marker.",
+        "Review the comment and decide whether the work should be completed.",
+    ),
+    "empty-script": (
+        "Empty script",
+        "The script contains no non-whitespace source text.",
+        "Confirm that the empty script is intentional.",
+    ),
+    "possible-busy-loop": (
+        "Possible non-yielding infinite loop",
+        "The script contains a while true loop without an obvious yield.",
+        "Check whether the loop yields or can consume excessive CPU.",
+    ),
+}
+
+
+def _positive_line(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return 1
+    return value
+
+
+def prepare_sarif_export(report):
+    """Convert a completed Studio scan to SARIF without copying private fields."""
+    if not isinstance(report, dict) or report.get("ok") is not True:
+        raise ValueError("A completed BloxBot Studio report is required.")
+
+    scripts = report.get("scripts")
+    if not isinstance(scripts, list):
+        raise ValueError("Studio report scripts must be a list.")
+
+    rules = {}
+    results = []
+    for script in scripts:
+        if not isinstance(script, dict):
+            raise ValueError("Studio report contains an invalid script entry.")
+        path = script.get("path")
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("Every analysed script must have a non-empty path.")
+        findings = script.get("findings", [])
+        if not isinstance(findings, list):
+            raise ValueError("Script findings must be a list.")
+
+        # Studio paths are Explorer paths, not necessarily disk file paths.
+        artifact_uri = quote(path.replace("\\", "/"), safe="/:@-._~")
+        class_name = script.get("class_name")
+        for finding in findings:
+            if not isinstance(finding, dict):
+                raise ValueError("Studio report contains an invalid finding.")
+            code = finding.get("code")
+            if not isinstance(code, str) or not code.strip():
+                raise ValueError("Every finding must have a rule code.")
+            rule_id = code.strip()
+            details = RULE_DETAILS.get(
+                rule_id,
+                (
+                    rule_id.replace("-", " ").replace("_", " ").title(),
+                    "BloxBot static review hint.",
+                    "Review this finding manually; it is a heuristic, not proof of a defect.",
+                ),
+            )
+            if rule_id not in rules:
+                rules[rule_id] = {
+                    "id": rule_id,
+                    "name": details[0],
+                    "shortDescription": {"text": details[1]},
+                    "fullDescription": {"text": details[2]},
+                    "defaultConfiguration": {
+                        "level": "warning" if finding.get("severity") == "warning" else "note"
+                    },
+                    "properties": {"bloxbotHeuristic": True},
+                }
+
+            severity = finding.get("severity")
+            level = {
+                "error": "error",
+                "warning": "warning",
+                "info": "note",
+            }.get(severity, "note")
+            message = finding.get("message")
+            if not isinstance(message, str) or not message.strip():
+                message = details[2]
+
+            physical_location = {
+                "artifactLocation": {"uri": artifact_uri},
+                "region": {"startLine": _positive_line(finding.get("line"))},
+            }
+            result = {
+                "ruleId": rule_id,
+                "level": level,
+                "message": {"text": message},
+                "locations": [{"physicalLocation": physical_location}],
+                "properties": {"bloxbotHeuristic": True},
+            }
+            if isinstance(class_name, str) and class_name:
+                result["properties"]["scriptClass"] = class_name
+            results.append(result)
+
+    return {
+        "$schema": SARIF_SCHEMA,
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "BloxBot",
+                    "informationUri": "https://github.com/10743791-ai/34er",
+                    "rules": list(rules.values()),
+                }
+            },
+            "results": results,
+            "properties": {
+                "analysisType": "heuristic-static-review",
+                "sourceCodeIncluded": False,
+                "locationsUseRobloxExplorerPaths": True,
+            },
+        }],
+    }
