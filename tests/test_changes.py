@@ -140,6 +140,24 @@ class BloxBotChangeTests(unittest.TestCase):
             "changed by another editor\n",
         )
 
+    def test_restore_rejects_a_modified_valid_utf8_backup(self):
+        result = apply_proposal(
+            self.root, "main.luau", "print('current')\n", approved=True
+        )
+        backup_file = Path(result["backup_file"])
+        backup_file.write_text(
+            "tampered but valid UTF-8\n", encoding="utf-8"
+        )
+        before = (self.root / "main.luau").read_text(encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "integrity verification failed"):
+            restore_backup(self.root, result["backup_id"], approved=True)
+
+        self.assertEqual(
+            (self.root / "main.luau").read_text(encoding="utf-8"),
+            before,
+        )
+
     def test_restore_requires_approval(self):
         result = apply_proposal(self.root, "main.luau", "changed\n", approved=True)
         with self.assertRaises(PermissionError):
