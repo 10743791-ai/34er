@@ -64,9 +64,14 @@ class BloxBotWindow:
         ttk.Button(connection_row, text="Refresh connection", command=self.refresh_connection).pack(side="right")
         ttk.Label(outer, textvariable=self.status).pack(anchor="w", pady=8)
 
-        self.output = tk.Text(outer, wrap="word", height=10, state="disabled",
+        output_frame = ttk.Frame(outer)
+        output_frame.pack(fill="both", expand=True)
+        self.output = tk.Text(output_frame, wrap="word", height=10, state="disabled",
                               font=("Consolas", 9), padx=8, pady=8)
-        self.output.pack(fill="both", expand=True)
+        output_scrollbar = ttk.Scrollbar(output_frame, orient="vertical", command=self.output.yview)
+        self.output.configure(yscrollcommand=output_scrollbar.set)
+        self.output.pack(side="left", fill="both", expand=True)
+        output_scrollbar.pack(side="right", fill="y")
         ttk.Separator(outer).pack(fill="x", pady=10)
 
         ttk.Label(outer, text="1. Select an existing script").pack(anchor="w")
