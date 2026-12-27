@@ -1,46 +1,68 @@
 # BloxBot
 
-BloxBot is an early Windows companion for Roblox Studio. This repository currently contains a **connection-only prototype**; it is not yet an autonomous AI editor.
+BloxBot is a lightweight Windows companion for Roblox Studio. This repository is an early prototype, not yet an autonomous AI editor.
 
-## Current prototype
+## Current features
 
-- `app.py`: local HTTP companion bound only to `127.0.0.1:8765`.
-- `roblox-plugin/BloxBotBridge.lua`: Studio plugin prototype that sends a heartbeat.
-- `tests/test_app.py`: tests for health, heartbeat, and unknown routes.
-- `docs/ROADMAP.md`: implementation milestones.
+- Local companion bound only to `127.0.0.1:8765`.
+- Health endpoint reports whether the Studio plugin has sent a recent heartbeat.
+- Studio plugin can connect/disconnect and retries on a timed heartbeat.
+- Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
+- Automated tests cover the local API and scanner.
+- No paid AI API or third-party Python package is required for these features.
 
 ## Requirements
 
 - Windows 10 or 11
-- Python 3.10+ (no third-party Python packages required)
+- Python 3.10+ (standard library only)
 
-## Run on Windows
+## 1. Start BloxBot
 
-1. Download or clone this repository.
-2. Open PowerShell in the repository folder.
-3. Run `py -3 app.py`.
-4. Open `http://127.0.0.1:8765/health` in your browser. You should see JSON showing the local companion is running.
-5. Import `roblox-plugin/BloxBotBridge.lua` as a local plugin in Roblox Studio. Enable Studio HTTP requests if Studio asks for permission.
-6. Click the BloxBot toolbar button to start sending heartbeats. Refresh the health page; `studio_connected` should become true while heartbeats continue.
+Open PowerShell in the downloaded repository folder and run:
 
-If the plugin cannot connect, confirm that `app.py` is still running and that Roblox Studio is allowed to make HTTP requests.
+```powershell
+py -3 app.py
+```
 
-## Run tests
+Open [http://127.0.0.1:8765/health](http://127.0.0.1:8765/health). The response should show `"status": "running"`. Keep the PowerShell window open.
 
-In PowerShell:
+## 2. Connect Roblox Studio
+
+1. Import `roblox-plugin/BloxBotBridge.lua` as a local Studio plugin.
+2. In Studio, click the BloxBot toolbar button.
+3. If Studio asks permission for localhost communication, approve it only if you trust this local project.
+4. Open the health URL again. `studio_connected` should become `true` while heartbeats continue.
+5. Click the toolbar button again to disconnect.
+
+Roblox documents that Studio plugins can communicate with software on the same computer through `localhost` or `127.0.0.1`, and may request permission for the address. See the [Roblox Creator Hub HTTP documentation](https://create.roblox.com/docs/cloud-services/http-service).
+
+## 3. Scan a Roblox project (read-only)
+
+Run the scanner with the folder you want to inspect:
+
+```powershell
+py -3 bloxbot_scan.py "C:\\Users\\YOUR_USER\\Documents\\MyRobloxProject"
+```
+
+Replace the example path with your actual project folder. The scanner:
+- Lists `.lua` and `.luau` files.
+- Finds exact duplicate files.
+- Skips hidden folders and common dependency folders.
+- Does not edit, move, or delete project files.
+
+## 4. Run tests
 
 ```powershell
 py -m unittest discover -s tests -v
 ```
 
-## Safety and limitations
+## Safety and honest status
 
-- The companion listens only on the local computer, not on the public internet.
-- The current plugin only sends a heartbeat. It does not read, create, or edit game scripts.
-- No project-folder scanning, AI generation, backup, diff, approval workflow, or rollback is implemented yet.
-- Do not add passwords, API keys, or private credentials to this repository.
-- Existing Discord-bot features have not been migrated into this new repository; keep the original repository intact.
+- The local service is not exposed to the public internet.
+- The current Studio plugin only sends a heartbeat; it does not read or change scripts inside Studio.
+- The scanner reads files only from the folder explicitly supplied by the user.
+- Script generation, diffs, approvals, backups, rollback, project memory, desktop UI, AI, and Discord integration are not yet implemented in this repository.
+- Never commit passwords, API keys, or private credentials.
+- The old Discord bot repository is separate and must remain untouched.
 
-## Next milestones
-
-See `docs/ROADMAP.md`. The next work is read-only project inspection, then proposed edits with diffs, backups, explicit approval, and rollback before any automatic writing is enabled.
+See [the roadmap](docs/ROADMAP.md) for the next milestones.
