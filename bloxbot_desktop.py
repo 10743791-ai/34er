@@ -69,8 +69,8 @@ class BloxBotWindow:
     def _build(self):
         """Build the Figma-inspired dark desktop UI using lightweight Tkinter widgets."""
         self.root.title("BloxBot — Panel de escritorio")
-        self.root.geometry("1180x860")
-        self.root.minsize(900, 680)
+        self.root.geometry("1080x780")
+        self.root.minsize(760, 600)
         self.root.configure(bg="#0b0f16")
 
         style = ttk.Style(self.root)
@@ -216,13 +216,22 @@ class BloxBotWindow:
             proposal_card, text="3. Contenido propuesto — no se guarda sin aprobación",
             style="PanelTitle.TLabel"
         ).pack(anchor="w")
+        proposal_frame = ttk.Frame(proposal_card, style="Panel.TFrame")
+        proposal_frame.pack(fill="both", expand=True, pady=8)
         self.proposal = tk.Text(
-            proposal_card, wrap="none", height=9, font=("Consolas", 9), padx=10, pady=10,
+            proposal_frame, wrap="none", height=9, font=("Consolas", 9), padx=10, pady=10,
             bg="#0b1420", fg="#dce5f2", insertbackground="#ffffff",
             selectbackground="#294a78", relief="flat", highlightthickness=1,
-            highlightbackground="#26364b"
+            highlightbackground="#26364b", undo=True, maxundo=50
         )
-        self.proposal.pack(fill="both", expand=True, pady=8)
+        proposal_y = ttk.Scrollbar(proposal_frame, orient="vertical", command=self.proposal.yview)
+        proposal_x = ttk.Scrollbar(proposal_frame, orient="horizontal", command=self.proposal.xview)
+        self.proposal.configure(yscrollcommand=proposal_y.set, xscrollcommand=proposal_x.set)
+        self.proposal.grid(row=0, column=0, sticky="nsew")
+        proposal_y.grid(row=0, column=1, sticky="ns")
+        proposal_x.grid(row=1, column=0, sticky="ew")
+        proposal_frame.rowconfigure(0, weight=1)
+        proposal_frame.columnconfigure(0, weight=1)
         action_row = ttk.Frame(proposal_card, style="Panel.TFrame")
         action_row.pack(fill="x")
         ttk.Button(action_row, text="Previsualizar diferencias", command=self.preview_diff).pack(side="left")
@@ -238,10 +247,14 @@ class BloxBotWindow:
             insertbackground="#ffffff", relief="flat", highlightthickness=1,
             highlightbackground="#26364b"
         )
-        diff_scroll = ttk.Scrollbar(diff_frame, orient="vertical", command=self.diff_output.yview)
-        self.diff_output.configure(yscrollcommand=diff_scroll.set)
-        self.diff_output.pack(side="left", fill="both", expand=True)
-        diff_scroll.pack(side="right", fill="y")
+        diff_y = ttk.Scrollbar(diff_frame, orient="vertical", command=self.diff_output.yview)
+        diff_x = ttk.Scrollbar(diff_frame, orient="horizontal", command=self.diff_output.xview)
+        self.diff_output.configure(yscrollcommand=diff_y.set, xscrollcommand=diff_x.set)
+        self.diff_output.grid(row=0, column=0, sticky="nsew")
+        diff_y.grid(row=0, column=1, sticky="ns")
+        diff_x.grid(row=1, column=0, sticky="ew")
+        diff_frame.rowconfigure(0, weight=1)
+        diff_frame.columnconfigure(0, weight=1)
 
         # Studio connection and report export actions.
         studio = ttk.Frame(notebook, style="App.TFrame", padding=12)
@@ -306,6 +319,14 @@ class BloxBotWindow:
             style="Sub.TLabel"
         ).pack(side="left")
         ttk.Button(footer, text="Cerrar", command=self.close).pack(side="right")
+
+        # Keyboard shortcuts keep common actions accessible without extra dependencies.
+        self.root.bind("<Control-o>", lambda _event: self.choose_folder())
+        self.root.bind("<Control-r>", lambda _event: self.scan())
+        self.root.bind("<Control-1>", lambda _event: notebook.select(overview))
+        self.root.bind("<Control-2>", lambda _event: notebook.select(editor))
+        self.root.bind("<Control-3>", lambda _event: notebook.select(studio))
+        self.root.bind("<Control-4>", lambda _event: notebook.select(backups))
 
 
     def _schedule_connection_check(self, delay_ms=3000):
