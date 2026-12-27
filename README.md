@@ -9,6 +9,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 - The Studio dock widget can run a user-initiated, read-only Explorer and script scan. It sends bounded chunks to the local companion, which analyses scripts without executing or changing them.
 - The scan report includes Explorer paths/names/classes, source hashes, duplicate scripts, and heuristic hints for `loadstring`, legacy scheduling calls, TODO markers, and possible non-yielding infinite loops. These are review hints, not a Luau compiler or proof of defects.
 - Raw script source is used only in memory for local analysis, then discarded. The latest report (without raw source) is kept in memory until the companion closes or a newer scan replaces it.
+- Consecutive Studio scans are compared by script path and SHA-256 only. BloxBot reports added, removed, modified, unchanged, unavailable, and recovered scripts without retaining previous source text; the baseline is memory-only and resets when the companion closes.
 - Studio plugin can connect/disconnect, reports connection state changes, and automatically retries failed localhost requests with backoff (5–30 seconds); normal heartbeats run every 15 seconds.
 - Read-only Luau scanner inventories `.lua` and `.luau` files, prunes ignored folders, reports oversized/unreadable files, and detects exact duplicates by SHA-256.
 - Desktop connection checks run in a worker thread so slow localhost responses do not freeze the Tkinter window.
