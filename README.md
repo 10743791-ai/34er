@@ -76,4 +76,17 @@ py -m unittest discover -s tests -v
 - Never commit passwords, API keys, or private credentials.
 - The old Discord bot repository is separate and must remain untouched.
 
+
+## 6. Review and apply a proposed script change
+
+The desktop app now includes a guarded editing workflow for an **existing** .lua or .luau file:
+1. Scan the project and choose a listed script.
+2. Load its current text, then edit the proposal in the lower editor.
+3. Preview the unified diff. Review the removed (-) and added (+) lines.
+4. Only click **Apply approved change** after reviewing the diff and confirming the approval prompt.
+5. BloxBot saves the original file under `.bloxbot_backups` before replacing it.
+6. Use **Restore selected backup** to restore a previous version after confirming.
+
+Safety limits: this workflow does not execute Luau, does not create new scripts, rejects paths outside the selected project and symbolic links, and limits each file to 1 MB. Backups are stored inside the selected project folder. This is a local prototype and has not yet been verified on the user's Windows/Studio setup.
+
 See [the roadmap](docs/ROADMAP.md) for the next milestones.
