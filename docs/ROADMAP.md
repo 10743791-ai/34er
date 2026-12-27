@@ -20,6 +20,7 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 - [x] Report oversized and unreadable files.
 - [x] Provide a lightweight desktop folder picker and read-only scan results.
 - [x] Run offline static review hints on local UTF-8 scripts and show line-numbered findings in the desktop app.
+- [x] Export local project findings to SARIF 2.1.0 with relative paths only and no source code or absolute project root.
 - [x] Ignore comments and quoted/long-bracket strings when checking code-pattern heuristics; keep TODO/FIXME/HACK detection limited to comments.
 - [ ] Add project-specific local memory.
 
