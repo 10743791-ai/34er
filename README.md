@@ -1,55 +1,46 @@
 # BloxBot
 
-BloxBot is planned as a Windows desktop assistant for Roblox Studio, while preserving the existing Discord-bot functionality as a separate integration.
+BloxBot is an early Windows companion for Roblox Studio. This repository currently contains a **connection-only prototype**; it is not yet an autonomous AI editor.
 
-## Project goals
+## Current prototype
 
-- Run independently on Windows without Roblox Studio.
-- Connect to Roblox Studio through an explicit local bridge/plugin.
-- Identify the active Roblox project and keep project memory isolated.
-- Scan Luau scripts and detect likely duplicates.
-- Draft and repair Luau scripts.
-- Show a diff before any project modification.
-- Require user approval before writing changes.
-- Back up files and support rollback.
-- Pause Studio-dependent work when Studio disconnects or closes.
-- Keep a basic mode that does not require a paid AI API.
-- Protect credentials and local permissions.
-- Preserve Discord integration as a separate component.
+- `app.py`: local HTTP companion bound only to `127.0.0.1:8765`.
+- `roblox-plugin/BloxBotBridge.lua`: Studio plugin prototype that sends a heartbeat.
+- `tests/test_app.py`: tests for health, heartbeat, and unknown routes.
+- `docs/ROADMAP.md`: implementation milestones.
 
-## Planned architecture
+## Requirements
 
-- `apps/desktop/` — Windows desktop application.
-- `apps/studio-plugin/` — Roblox Studio plugin and local bridge client.
-- `services/local-core/` — project scanner, planner, task runner, approvals, backups, and project memory.
-- `integrations/discord/` — Discord bot integration, kept separate from Studio features.
-- `tests/acceptance/` — acceptance tests for the requirements below.
+- Windows 10 or 11
+- Python 3.10+ (no third-party Python packages required)
 
-The implementation technology and exact interfaces will be selected before adding executable modules. No paid service or API key is required for the basic local workflow.
+## Run on Windows
 
-## Required acceptance tests
+1. Download or clone this repository.
+2. Open PowerShell in the repository folder.
+3. Run `py -3 app.py`.
+4. Open `http://127.0.0.1:8765/health` in your browser. You should see JSON showing the local companion is running.
+5. Import `roblox-plugin/BloxBotBridge.lua` as a local plugin in Roblox Studio. Enable Studio HTTP requests if Studio asks for permission.
+6. Click the BloxBot toolbar button to start sending heartbeats. Refresh the health page; `studio_connected` should become true while heartbeats continue.
 
-1. Opens without Roblox Studio.
-2. Connects to Roblox Studio.
-3. Recognizes the correct project.
-4. Remembers each project's context separately.
-5. Detects duplicate scripts.
-6. Creates and repairs Luau scripts.
-7. Shows proposed differences before applying them.
-8. Requests authorization before modifications.
-9. Restores previous changes.
-10. Pauses Studio-dependent work when Studio closes.
-11. Provides a basic mode without a paid API.
-12. Protects keys and permissions.
+If the plugin cannot connect, confirm that `app.py` is still running and that Roblox Studio is allowed to make HTTP requests.
 
-## Safety rules
+## Run tests
 
-- Never overwrite project files without explicit approval.
-- Create a backup before applying an approved change.
-- Keep project data isolated by project identifier and path.
-- Do not store API keys in source control.
-- Report whether a feature is implemented, tested, or still planned.
+In PowerShell:
 
-## Status
+```powershell
+py -m unittest discover -s tests -v
+```
 
-This repository is the clean starting point. This README documents the intended scope; it does not claim that the application or its acceptance tests have already been implemented.
+## Safety and limitations
+
+- The companion listens only on the local computer, not on the public internet.
+- The current plugin only sends a heartbeat. It does not read, create, or edit game scripts.
+- No project-folder scanning, AI generation, backup, diff, approval workflow, or rollback is implemented yet.
+- Do not add passwords, API keys, or private credentials to this repository.
+- Existing Discord-bot features have not been migrated into this new repository; keep the original repository intact.
+
+## Next milestones
+
+See `docs/ROADMAP.md`. The next work is read-only project inspection, then proposed edits with diffs, backups, explicit approval, and rollback before any automatic writing is enabled.
