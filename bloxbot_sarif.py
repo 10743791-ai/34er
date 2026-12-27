@@ -4,6 +4,7 @@ Only finding metadata is exported. Script source, hashes, tokens, and place
 metadata are deliberately not copied into the SARIF document.
 """
 import hashlib
+from pathlib import PureWindowsPath
 from urllib.parse import quote
 
 
@@ -181,8 +182,14 @@ def prepare_project_sarif_export(project_scan):
             raise ValueError("Every analysed local script must have a relative path.")
         normalized = path.replace("\\", "/")
         parts = normalized.split("/")
-        is_windows_absolute = len(normalized) >= 2 and normalized[1] == ":"
-        if normalized.startswith("/") or is_windows_absolute or ".." in parts:
+        windows_path = PureWindowsPath(normalized)
+        if (
+            "\x00" in normalized
+            or normalized.startswith("/")
+            or windows_path.drive
+            or windows_path.is_absolute()
+            or any(part in {"", ".", ".."} for part in parts)
+        ):
             raise ValueError("SARIF export accepts only paths relative to the selected project folder.")
         findings = item.get("findings", [])
         if not isinstance(findings, list):

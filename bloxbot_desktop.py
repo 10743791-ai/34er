@@ -16,10 +16,19 @@ from urllib.request import urlopen
 from urllib.error import HTTPError
 
 from bloxbot_scan import scan_project
-from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
+from bloxbot_changes import MAX_FILE_BYTES, apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
 from bloxbot_report import prepare_report_export
 from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
 from bloxbot_ui_format import format_project_scan
+
+
+def _read_script_bytes_limited(path):
+    """Read a local script without allowing file growth to cause an unbounded read."""
+    with Path(path).open("rb") as handle:
+        content = handle.read(MAX_FILE_BYTES + 1)
+    if len(content) > MAX_FILE_BYTES:
+        raise ValueError("File exceeds the 1 MB safety limit.")
+    return content
 
 
 class BloxBotWindow:
@@ -790,9 +799,7 @@ class BloxBotWindow:
             target.relative_to(root)
             if target.is_symlink() or target.suffix.lower() not in {".lua", ".luau"}:
                 raise ValueError("Invalid script selection.")
-            if target.stat().st_size > 1_000_000:
-                raise ValueError("File exceeds the 1 MB safety limit.")
-            content = target.read_text(encoding="utf-8")
+            content = _read_script_bytes_limited(target).decode("utf-8")
             self.proposal.delete("1.0", "end")
             self.proposal.insert("1.0", content)
             self.reviewed_sha256 = None
@@ -822,9 +829,7 @@ class BloxBotWindow:
             if target.suffix.lower() not in {".lua", ".luau"} or not target.is_file():
                 raise ValueError("Choose a regular .lua or .luau script.")
 
-            original_bytes = target.read_bytes()
-            if len(original_bytes) > 1_000_000:
-                raise ValueError("File exceeds the 1 MB safety limit.")
+            original_bytes = _read_script_bytes_limited(target)
             original = original_bytes.decode("utf-8")
             proposed = self.proposal.get("1.0", "end-1c")
             diff = make_diff(relative, original, proposed)
@@ -865,7 +870,7 @@ class BloxBotWindow:
                 raise ValueError("Symbolic links are not allowed as edit targets.")
             target = unresolved_target.resolve(strict=True)
             target.relative_to(root)
-            current_hash = hashlib.sha256(target.read_bytes()).hexdigest()
+            current_hash = hashlib.sha256(_read_script_bytes_limited(target)).hexdigest()
             if current_hash != self.reviewed_sha256:
                 raise ValueError("The original file changed after preview. Review a new diff before applying.")
 

@@ -8,6 +8,12 @@ class ProjectScanFormatterTests(unittest.TestCase):
         text = format_project_scan({
             "root": "C:/Project",
             "script_count": 0,
+            "total_source_bytes": 0,
+            "scan_limit_reached": False,
+            "scan_limits": {
+                "max_scripts": 5000,
+                "max_total_source_bytes": 50 * 1024 * 1024,
+            },
             "scripts": [],
             "finding_counts": {"warning": 0, "info": 0},
             "analysis": [],
@@ -35,6 +41,12 @@ class ProjectScanFormatterTests(unittest.TestCase):
         text = format_project_scan({
             "root": "C:/Project",
             "script_count": 1,
+            "total_source_bytes": 12,
+            "scan_limit_reached": True,
+            "scan_limits": {
+                "max_scripts": 5000,
+                "max_total_source_bytes": 50 * 1024 * 1024,
+            },
             "scripts": ["ServerScriptService.Main.luau"],
             "finding_counts": {"warning": 1, "info": 0},
             "analysis": analysis,
@@ -45,6 +57,8 @@ class ProjectScanFormatterTests(unittest.TestCase):
         })
         self.assertIn("[WARNING] ServerScriptService.Main:12", text)
         self.assertIn("Review this loop.", text)
+        self.assertIn("Source bytes read: 12", text)
+        self.assertIn("SAFETY LIMIT REACHED", text)
 
 
 if __name__ == "__main__":

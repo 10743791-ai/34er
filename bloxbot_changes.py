@@ -1,6 +1,7 @@
 """Approval-gated Luau file operations with atomic writes and recoverable backups."""
 import difflib
 import hashlib
+import json
 import os
 import shutil
 import tempfile
@@ -11,6 +12,8 @@ from pathlib import Path, PureWindowsPath
 ALLOWED_EXTENSIONS = {".lua", ".luau"}
 MAX_FILE_BYTES = 1_000_000
 BACKUP_DIR = ".bloxbot_backups"
+BACKUP_MANIFEST = ".bloxbot-manifest.json"
+MAX_MANIFEST_BYTES = 16_384
 
 
 def _project_root(root):
@@ -55,6 +58,15 @@ def _sha256(content):
     return hashlib.sha256(content).hexdigest()
 
 
+def _read_limited(path, limit, description):
+    """Read at most limit + 1 bytes so concurrent file growth stays bounded."""
+    with Path(path).open("rb") as handle:
+        content = handle.read(limit + 1)
+    if len(content) > limit:
+        raise ValueError(f"{description} exceeds the {limit:,}-byte safety limit.")
+    return content
+
+
 def _write_temp(target, content):
     """Write beside target so os.replace remains on the same filesystem."""
     fd, temporary_name = tempfile.mkstemp(
@@ -97,8 +109,22 @@ def _store_backup(root, relative, content):
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        if _sha256(backup_file.read_bytes()) != _sha256(content):
+        digest = _sha256(_read_limited(backup_file, MAX_FILE_BYTES, "Backup"))
+        if digest != _sha256(content):
             raise OSError("Backup verification failed.")
+
+        manifest = {
+            "format": 1,
+            "path": relative,
+            "sha256": digest,
+            "size_bytes": len(content),
+        }
+        manifest_path = backup_dir / BACKUP_MANIFEST
+        with manifest_path.open("x", encoding="utf-8", newline="") as handle:
+            json.dump(manifest, handle, ensure_ascii=True, sort_keys=True)
+            handle.write(chr(10))
+            handle.flush()
+            os.fsync(handle.fileno())
     except Exception:
         shutil.rmtree(backup_dir, ignore_errors=True)
         raise
@@ -157,7 +183,7 @@ def create_script(root, relative_path, proposed_text, approved=False, expected_p
             handle.write(content)
             handle.flush()
             os.fsync(handle.fileno())
-        saved_hash = _sha256(target.read_bytes())
+        saved_hash = _sha256(_read_limited(target, MAX_FILE_BYTES, "Saved file"))
         if saved_hash != proposed_hash:
             raise OSError("Created file verification failed.")
     except FileExistsError:
@@ -183,10 +209,7 @@ def apply_proposal(root, relative_path, proposed_text, approved=False, expected_
     target, relative = _safe_target(root, relative_path)
     if not target.is_file():
         raise ValueError("The target file must already exist. Create it manually for now.")
-    if target.stat().st_size > MAX_FILE_BYTES:
-        raise ValueError("The existing file exceeds the 1 MB safety limit.")
-
-    original_bytes = target.read_bytes()
+    original_bytes = _read_limited(target, MAX_FILE_BYTES, "The existing file")
     original_hash = _sha256(original_bytes)
     if expected_original_sha256 is not None and original_hash != expected_original_sha256:
         raise ValueError("The file changed after the diff was reviewed. Preview the diff again before approving.")
@@ -204,12 +227,12 @@ def apply_proposal(root, relative_path, proposed_text, approved=False, expected_
         temporary = _write_temp(target, proposed_bytes)
 
         # Detect a concurrent edit made while the backup/temp file was prepared.
-        if _sha256(target.read_bytes()) != original_hash:
+        if _sha256(_read_limited(target, MAX_FILE_BYTES, "Current target")) != original_hash:
             raise ValueError("The file changed during approval. Review the diff again before applying.")
 
         os.replace(temporary, target)
         replaced = True
-        saved_hash = _sha256(target.read_bytes())
+        saved_hash = _sha256(_read_limited(target, MAX_FILE_BYTES, "Saved file"))
         if saved_hash != _sha256(proposed_bytes):
             raise OSError("Saved content verification failed.")
     except Exception:
@@ -286,10 +309,18 @@ def restore_backup(root, backup_id, approved=False):
     if not backup_dir.is_dir():
         raise ValueError("Selected backup is not a folder.")
 
-    files = [path for path in backup_dir.rglob("*") if path.is_file() and not path.is_symlink()]
+    files = [
+        path for path in backup_dir.rglob("*")
+        if path.is_file()
+        and not path.is_symlink()
+        and path.name != BACKUP_MANIFEST
+    ]
     if len(files) != 1:
         raise ValueError("Backup is incomplete or ambiguous.")
     backup_file = files[0]
+    manifest_path = backup_dir / BACKUP_MANIFEST
+    if manifest_path.is_symlink():
+        raise ValueError("Backup integrity manifest cannot be a symbolic link.")
     current = backup_dir
     for part in backup_file.relative_to(backup_dir).parts:
         current = current / part
@@ -301,20 +332,37 @@ def restore_backup(root, backup_id, approved=False):
     if backup_file.stat().st_size > MAX_FILE_BYTES:
         raise ValueError("Selected backup exceeds the 1 MB safety limit.")
 
-    restore_bytes = backup_file.read_bytes()
+    restore_bytes = _read_limited(backup_file, MAX_FILE_BYTES, "Selected backup")
     try:
         restore_bytes.decode("utf-8")
     except UnicodeDecodeError:
         raise ValueError("Selected backup is not valid UTF-8 text.") from None
+
+    # New backups carry a persistent checksum manifest. Older backups remain
+    # restorable for compatibility, but cannot provide post-creation integrity
+    # verification because earlier versions did not save a checksum.
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(_read_limited(manifest_path, MAX_MANIFEST_BYTES, "Backup integrity manifest").decode("utf-8"))
+        except (OSError, ValueError, json.JSONDecodeError):
+            raise ValueError("Backup integrity manifest is missing or invalid.") from None
+        expected_path = backup_file.relative_to(backup_dir).as_posix()
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("format") != 1
+            or manifest.get("path") != expected_path
+            or manifest.get("size_bytes") != len(restore_bytes)
+            or not isinstance(manifest.get("sha256"), str)
+            or manifest.get("sha256") != _sha256(restore_bytes)
+        ):
+            raise ValueError("Backup integrity verification failed; the backup may have been modified.")
 
     target.parent.mkdir(parents=True, exist_ok=True)
     current_bytes = None
     if target.exists():
         if target.is_symlink() or not target.is_file():
             raise ValueError("Restore target is not a regular file.")
-        if target.stat().st_size > MAX_FILE_BYTES:
-            raise ValueError("Current target exceeds the 1 MB safety limit.")
-        current_bytes = target.read_bytes()
+        current_bytes = _read_limited(target, MAX_FILE_BYTES, "Current target")
         try:
             current_bytes.decode("utf-8")
         except UnicodeDecodeError:
@@ -339,7 +387,7 @@ def restore_backup(root, backup_id, approved=False):
                 )
         else:
             try:
-                latest_bytes = target.read_bytes()
+                latest_bytes = _read_limited(target, MAX_FILE_BYTES, "Current target")
             except OSError:
                 raise ValueError(
                     "The restore target changed or disappeared during restore. Review it first."
@@ -352,7 +400,7 @@ def restore_backup(root, backup_id, approved=False):
         os.replace(temporary, target)
         temporary = None
         replaced = True
-        if _sha256(target.read_bytes()) != _sha256(restore_bytes):
+        if _sha256(_read_limited(target, MAX_FILE_BYTES, "Restored file")) != _sha256(restore_bytes):
             raise OSError("Restored content verification failed.")
     except Exception as restore_error:
         if replaced and current_bytes is not None:

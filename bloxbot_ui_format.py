@@ -9,6 +9,7 @@ def format_project_scan(result):
         "=" * 50,
         f"Folder: {result['root']}",
         f"Luau scripts found: {result['script_count']}",
+        f"Source bytes read: {result.get('total_source_bytes', 0):,}",
         f"Review warnings: {finding_counts.get('warning', 0)}",
         f"Informational hints: {finding_counts.get('info', 0)}",
         "",
@@ -48,6 +49,15 @@ def format_project_scan(result):
     if result["unreadable_files"]:
         lines.extend(["", "UNREADABLE FILES", "-" * 50])
         lines.extend(f"  • {name}" for name in result["unreadable_files"])
+    if result.get("scan_limit_reached"):
+        limits = result.get("scan_limits", {})
+        lines.extend([
+            "",
+            "SAFETY LIMIT REACHED",
+            f"Scan stopped at {limits.get('max_scripts', 0):,} scripts "
+            f"or {limits.get('max_total_source_bytes', 0):,} total source bytes. "
+            "More scripts may remain unscanned.",
+        ])
     lines.extend([
         "",
         "Heuristic findings are review hints, not proof of defects or syntax errors.",

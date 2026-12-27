@@ -114,7 +114,7 @@ class SarifExportTests(unittest.TestCase):
             self.assertNotIn(private_value, serialized)
 
     def test_local_project_export_rejects_absolute_and_traversal_paths(self):
-        for path in ("C:/private/script.lua", "/private/script.lua", "../outside.lua"):
+        for path in ("C:/private/script.lua", "C:private.lua", r"\\server\share\script.lua", "/private/script.lua", "../outside.lua", "folder//script.lua", "folder/./script.lua", "bad\x00name.lua"):
             with self.subTest(path=path):
                 with self.assertRaises(ValueError):
                     prepare_project_sarif_export({

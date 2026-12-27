@@ -37,6 +37,8 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 - [x] Create new .lua and .luau files without overwriting existing paths.
 - [x] Use temporary files and atomic replacement for edits/restores.
 - [x] Verify backups and saved content with SHA-256.
+- [x] Persist backup SHA-256 manifests and verify them before restoring new-format backups.
+- [x] Bound actual disk reads to the 1 MB limit even when a file grows after its initial size check.
 - [x] Preserve the current file before restoring an older backup, so restores can also be undone.
 - [x] Test stale previews, path traversal, backup integrity, and reversible restores.
 - [ ] Verify the complete workflow on the user's Windows PC with a disposable test project.
