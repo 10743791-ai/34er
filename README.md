@@ -2,6 +2,22 @@
 
 BloxBot is a lightweight Windows companion for Roblox Studio. This repository is an early prototype, not yet an autonomous AI editor.
 
+## Descarga rápida para Windows
+
+**[Descargar BloxBot completo (ZIP)](https://github.com/10743791-ai/34er/archive/refs/heads/main.zip)**
+
+1. Descarga el ZIP y en Windows selecciona **Extraer todo**.
+2. Comprueba que tienes Python 3.10 o posterior: abre PowerShell y ejecuta `py -3 --version`.
+3. Abre la carpeta extraída y haz doble clic en **`INICIAR_BLOXBOT.bat`**.
+4. Se abrirá la ventana BloxBot. Cierra esa ventana para terminar el servicio local que inició el lanzador.
+
+No requiere tarjeta, paquetes externos ni una API de pago. Sí requiere Python instalado. Si Python no está instalado, usa [Python para Windows](https://www.python.org/downloads/windows/).
+
+**Archivos principales:** `INICIAR_BLOXBOT.bat` (doble clic), `iniciar_bloxbot.py` (inicia el servicio y la ventana), `app.py` (servicio local), `bloxbot_desktop.py` (interfaz) y `roblox-plugin/BloxBotBridge.lua` (plugin que se importa manualmente en Studio).
+
+Consulta la [guía de descarga y uso](DESCARGA_Y_USO.md) para ver los pasos, qué hace cada archivo y cómo resolver errores habituales.
+
+
 ## Current features
 
 - Local companion bound only to `127.0.0.1:8765`.
