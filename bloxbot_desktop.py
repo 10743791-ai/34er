@@ -200,9 +200,9 @@ class BloxBotWindow:
             with urlopen("http://127.0.0.1:8765/studio/scan/latest", timeout=3.0) as response:
                 if response.status != 200:
                     raise OSError(f"HTTP {response.status}")
-                raw = response.read(2_000_001)
-            if len(raw) > 2_000_000:
-                raise ValueError("Studio scan report exceeds the 2 MB display limit.")
+                raw = response.read(8_000_001)
+            if len(raw) > 8_000_000:
+                raise ValueError("Studio scan report exceeds the 8 MB display limit.")
             data = json.loads(raw.decode("utf-8"))
             if not isinstance(data, dict) or data.get("ok") is not True:
                 raise ValueError("The local service returned an invalid scan report.")
