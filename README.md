@@ -6,7 +6,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 
 - Local companion bound only to `127.0.0.1:8765`.
 - Health endpoint reports whether the Studio plugin has sent a recent heartbeat, plus the open experience Place ID, Game ID, and place version.
-- Studio plugin can connect/disconnect and retries on a timed heartbeat.
+- Studio plugin can connect/disconnect, reports connection state changes, and automatically retries failed localhost requests with backoff (5–30 seconds); normal heartbeats run every 15 seconds.
 - Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
 - A lightweight desktop window lets you scan projects, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates for server, client, and module scripts.
 - Automated tests cover the local API, scanner, guarded edits, new-script creation, backup/restore, and stale-preview protection.
