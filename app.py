@@ -8,6 +8,7 @@ import time
 import uuid
 
 from bloxbot_analysis import analyze_scripts
+from bloxbot_scan_diff import build_script_index, compare_script_indexes
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -38,6 +39,7 @@ STATE_LOCK = Lock()
 SCAN_LOCK = Lock()
 ACTIVE_SCAN = None
 LATEST_SCAN = None
+PREVIOUS_SCAN_INDEX = None
 
 
 class RequestError(ValueError):
@@ -437,7 +439,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "cancelled": True})
 
     def _handle_scan_complete(self):
-        global ACTIVE_SCAN, LATEST_SCAN
+        global ACTIVE_SCAN, LATEST_SCAN, PREVIOUS_SCAN_INDEX
         try:
             data = self._read_json_body(MAX_BODY_BYTES)
         except RequestError as exc:
@@ -466,6 +468,7 @@ class Handler(BaseHTTPRequestHandler):
         ]
         scripts = [item for item in items if item["kind"] == "script"]
         analysis = analyze_scripts(scripts)
+        current_index = build_script_index(analysis["scripts"], analysis["skipped_scripts"])
         summary = {
             "instance_count": instance_count,
             "script_count": script_count,
@@ -495,6 +498,9 @@ class Handler(BaseHTTPRequestHandler):
         # finding summaries remain available to the desktop app.
         del items
         with SCAN_LOCK:
+            changes = compare_script_indexes(PREVIOUS_SCAN_INDEX, current_index)
+            PREVIOUS_SCAN_INDEX = current_index
+            snapshot["changes"] = changes
             LATEST_SCAN = snapshot
 
         self._send(200, {"ok": True, "scan_id": scan_id, "summary": summary,
