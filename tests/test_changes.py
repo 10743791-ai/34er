@@ -2,7 +2,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
+from bloxbot_changes import (
+    apply_proposal,
+    create_script,
+    list_backups,
+    make_diff,
+    preview_new_script,
+    restore_backup,
+)
 
 
 class BloxBotChangeTests(unittest.TestCase):
@@ -37,17 +44,23 @@ class BloxBotChangeTests(unittest.TestCase):
         self.assertTrue(Path(result["backup_file"]).is_file())
         self.assertEqual(len(list_backups(self.root)), 1)
 
-    def test_restore_backup_recovers_previous_content(self):
+    def test_restore_preserves_replaced_content_as_an_undo_backup(self):
         result = apply_proposal(self.root, "main.luau", "print('new')\n", approved=True)
         restored = restore_backup(self.root, result["backup_id"], approved=True)
         self.assertEqual(restored, "main.luau")
         self.assertEqual((self.root / "main.luau").read_text(), "print('old')\n")
 
-    def test_rejects_path_traversal_and_non_luau(self):
-        with self.assertRaises(ValueError):
-            apply_proposal(self.root, "../outside.lua", "x", approved=True)
-        with self.assertRaises(ValueError):
-            apply_proposal(self.root, "notes.txt", "x", approved=True)
+        backups = list_backups(self.root)
+        self.assertEqual(len(backups), 2)
+        undo_backup_id = backups[0].name
+        restore_backup(self.root, undo_backup_id, approved=True)
+        self.assertEqual((self.root / "main.luau").read_text(), "print('new')\n")
+
+    def test_rejects_path_traversal_windows_paths_and_non_luau(self):
+        for path in ("../outside.lua", "C:/outside.lua", r"C:\outside.lua", "notes.txt"):
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError):
+                    apply_proposal(self.root, path, "x", approved=True)
 
     def test_rejects_file_changed_after_diff_review(self):
         import hashlib
@@ -59,7 +72,6 @@ class BloxBotChangeTests(unittest.TestCase):
                 approved=True, expected_original_sha256=reviewed
             )
         self.assertEqual((self.root / "main.luau").read_text(), "changed elsewhere\n")
-
 
     def test_new_script_preview_and_create(self):
         (self.root / "Folder").mkdir()
@@ -85,7 +97,19 @@ class BloxBotChangeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview_new_script(self.root, "bad.txt", content)
         with self.assertRaises(ValueError):
-            create_script(self.root, "new.lua", "changed", approved=True, expected_proposed_sha256=digest)
+            create_script(
+                self.root, "new.lua", "changed",
+                approved=True, expected_proposed_sha256=digest
+            )
+
+    def test_restore_rejects_corrupt_backup_without_changing_target(self):
+        result = apply_proposal(self.root, "main.luau", "print('current')\n", approved=True)
+        backup_file = Path(result["backup_file"])
+        backup_file.write_bytes(b"\xff\xfe\x00")
+        before = (self.root / "main.luau").read_text(encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "not valid UTF-8"):
+            restore_backup(self.root, result["backup_id"], approved=True)
+        self.assertEqual((self.root / "main.luau").read_text(encoding="utf-8"), before)
 
     def test_restore_requires_approval(self):
         result = apply_proposal(self.root, "main.luau", "changed\n", approved=True)
