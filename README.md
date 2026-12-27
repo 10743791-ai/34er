@@ -45,6 +45,8 @@ Run:
 py -3 bloxbot_desktop.py
 ```
 
+The desktop window checks the local companion every 3 seconds and displays whether Studio is connected, along with the Place ID, Game ID, and place version. Use **Refresh connection** to check immediately. This status is read-only.
+
 Click **Choose folder…**, select your project folder, then click **Scan project**. The window lists Luau files and exact duplicates. It does not modify the project.
 
 ## 4. Scan a Roblox project from PowerShell
