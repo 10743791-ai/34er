@@ -41,8 +41,10 @@ class BloxBotWindow:
         self._connection_results = queue.Queue()
         self._studio_scan_results = queue.Queue()
         self._export_results = queue.Queue()
+        self._project_scan_results = queue.Queue()
         self._studio_scan_fetch_running = False
         self._export_running = False
+        self._project_scan_running = False
         self._connection_check_running = False
         self._connection_timer_id = None
         self._closing = False
@@ -61,7 +63,8 @@ class BloxBotWindow:
         choose.pack(fill="x")
         ttk.Entry(choose, textvariable=self.folder).pack(side="left", fill="x", expand=True)
         ttk.Button(choose, text="Choose folder…", command=self.choose_folder).pack(side="left", padx=(8, 0))
-        ttk.Button(choose, text="Scan project", command=self.scan).pack(side="left", padx=(8, 0))
+        self.project_scan_button = ttk.Button(choose, text="Scan project", command=self.scan)
+        self.project_scan_button.pack(side="left", padx=(8, 0))
         connection_row = ttk.Frame(outer)
         connection_row.pack(fill="x", pady=(0, 4))
         ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
@@ -478,12 +481,53 @@ class BloxBotWindow:
         return Path(folder).expanduser().resolve(strict=True)
 
     def scan(self):
+        """Run local folder scanning in a worker so large projects do not freeze Tkinter."""
+        if self._closing or self._project_scan_running:
+            return
         try:
-            result = scan_project(self._root())
+            root = self._root()
         except (OSError, ValueError) as exc:
             messagebox.showerror("Could not scan folder", str(exc))
             self.status.set("Scan failed.")
             return
+
+        self._project_scan_running = True
+        self.project_scan_button.configure(state="disabled")
+        self.status.set("Scanning scripts and preparing static review…")
+        threading.Thread(
+            target=self._run_project_scan,
+            args=(root,),
+            daemon=True,
+        ).start()
+        self.root.after(100, self._poll_project_scan)
+
+    def _run_project_scan(self, root):
+        try:
+            result = scan_project(root)
+            self._project_scan_results.put(("success", result))
+        except (OSError, ValueError) as exc:
+            self._project_scan_results.put(("error", str(exc)))
+        except Exception as exc:
+            self._project_scan_results.put(("error", f"Unexpected scan error: {exc}"))
+
+    def _poll_project_scan(self):
+        if self._closing:
+            return
+        try:
+            status, result = self._project_scan_results.get_nowait()
+        except queue.Empty:
+            self.root.after(100, self._poll_project_scan)
+            return
+
+        self._project_scan_running = False
+        self.project_scan_button.configure(state="normal")
+        if status == "error":
+            messagebox.showerror("Could not scan folder", result)
+            self.status.set("Scan failed.")
+            return
+        self._display_project_scan(result)
+
+    def _display_project_scan(self, result):
         finding_counts = result.get("finding_counts", {})
         lines = [
             "PROJECT SCAN",
