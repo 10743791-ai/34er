@@ -39,7 +39,9 @@ Consulta la [gu√≠a de descarga y uso](DESCARGA_Y_USO.md) para ver los pasos, qu√
 - Windows 10 or 11
 - Python 3.10+ (standard library only)
 
-## 1. Start BloxBot
+## 1. Start BloxBot manually (advanced)
+
+For everyday use, prefer the one-click **INICIAR_BLOXBOT.bat** launcher described at the top of this README. Use this manual method only when you intentionally want to run the service and desktop window in separate steps.
 
 Open PowerShell in the downloaded repository folder and run:
 
@@ -62,7 +64,7 @@ Roblox documents that Studio plugins can communicate with software on the same c
 
 ## 3. Use the desktop window
 
-Run:
+Run this only after starting `app.py` separately as described in the manual method above. For normal use, start both with **INICIAR_BLOXBOT.bat** instead.
 
 ```powershell
 py -3 bloxbot_desktop.py
