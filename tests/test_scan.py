@@ -1,10 +1,27 @@
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bloxbot_scan import scan_project
-from bloxbot_scan import analyze_source
+from bloxbot_scan import MAX_FILE_BYTES, analyze_source, scan_project
+
+
+def _scan_during_file_growth(root, path, appended_bytes):
+    original_fstat = os.fstat
+    changed = False
+
+    def fstat_then_grow(file_descriptor):
+        nonlocal changed
+        result = original_fstat(file_descriptor)
+        if not changed:
+            changed = True
+            with path.open("ab") as growing_file:
+                growing_file.write(appended_bytes)
+        return result
+
+    with patch("bloxbot_scan.os.fstat", side_effect=fstat_then_grow):
+        return scan_project(root)
 
 
 class BloxBotScannerTests(unittest.TestCase):
@@ -85,6 +102,30 @@ class BloxBotScannerTests(unittest.TestCase):
             result = scan_project(root)
             self.assertEqual(result["script_count"], 0)
             self.assertEqual(result["skipped_large_files"], ["too_big.lua"])
+
+    def test_bounded_read_rejects_file_growing_past_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            growing = root / "growing.lua"
+            growing.write_bytes(b"x")
+            result = _scan_during_file_growth(
+                root,
+                growing,
+                b"x" * MAX_FILE_BYTES,
+            )
+            self.assertEqual(result["script_count"], 0)
+            self.assertEqual(result["skipped_large_files"], ["growing.lua"])
+            self.assertEqual(result["unreadable_files"], [])
+
+    def test_bounded_read_rejects_file_changed_during_scan(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            changing = root / "changing.lua"
+            changing.write_bytes(b"before")
+            result = _scan_during_file_growth(root, changing, b"after")
+            self.assertEqual(result["script_count"], 0)
+            self.assertEqual(result["skipped_large_files"], [])
+            self.assertEqual(result["unreadable_files"], [str(changing)])
 
     def test_duplicate_files_reuse_cached_analysis(self):
         with tempfile.TemporaryDirectory() as folder:

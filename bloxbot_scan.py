@@ -20,6 +20,28 @@ MAX_CLI_FINDINGS = 50
 MAX_ANALYSIS_CACHE_ENTRIES = 128
 
 
+def _read_bounded_file(path):
+    """Read one stable file snapshot without ever buffering beyond the limit."""
+    with path.open("rb") as handle:
+        before = os.fstat(handle.fileno())
+        if before.st_size > MAX_FILE_BYTES:
+            return None
+
+        content = handle.read(MAX_FILE_BYTES + 1)
+        after = os.fstat(handle.fileno())
+
+    if len(content) > MAX_FILE_BYTES or after.st_size > MAX_FILE_BYTES:
+        return None
+    if (
+        before.st_size != after.st_size
+        or len(content) != after.st_size
+        or before.st_mtime_ns != after.st_mtime_ns
+        or before.st_ctime_ns != after.st_ctime_ns
+    ):
+        raise OSError("File changed while it was being scanned.")
+    return content
+
+
 def scan_project(root):
     root = Path(root).expanduser().resolve(strict=True)
     if not root.is_dir():
@@ -57,11 +79,11 @@ def scan_project(root):
                 if not path.is_file():
                     continue
                 relative = path.relative_to(root)
-                if path.stat().st_size > MAX_FILE_BYTES:
+                raw = _read_bounded_file(path)
+                if raw is None:
                     oversized.append(relative.as_posix())
                     continue
 
-                raw = path.read_bytes()
                 source = raw.decode("utf-8")
                 digest = hashlib.sha256(raw).hexdigest()
                 name = relative.as_posix()

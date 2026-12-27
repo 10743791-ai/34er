@@ -15,6 +15,7 @@ The companion and desktop do not execute Luau. The Studio plugin only reads Expl
 The app is designed for small Windows PCs, including systems with 4 GB of RAM:
 
 - project files are read individually, with UTF-8 and 1 MB limits;
+- reads are capped at 1 MB + 1 byte and files that change during a scan are skipped;
 - scan chunks have item, body, script, and source-byte limits;
 - the Studio latest report retains findings, hashes, inventory and skipped metadata, not raw source;
 - analysis caches hold at most 128 unique reports and use least-recent eviction;
