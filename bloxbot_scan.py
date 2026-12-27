@@ -5,6 +5,7 @@ No files are created, changed, or deleted.
 """
 import argparse
 import hashlib
+import os
 from pathlib import Path
 
 EXTENSIONS = {".lua", ".luau"}
@@ -21,27 +22,49 @@ def scan_project(root):
     oversized = []
     unreadable = []
     hashes = {}
-    for path in sorted(root.rglob("*")):
-        try:
-            if path.is_symlink() or not path.is_file():
-                continue
-            relative = path.relative_to(root)
-            if any(part in SKIP_DIRS or part.startswith(".") for part in relative.parts[:-1]):
-                continue
-            if path.suffix.lower() not in EXTENSIONS:
-                continue
-            if path.stat().st_size > MAX_FILE_BYTES:
-                oversized.append(relative.as_posix())
-                continue
-            content = path.read_bytes()
-            digest = hashlib.sha256(content).hexdigest()
-            name = relative.as_posix()
-            files.append(name)
-            hashes.setdefault(digest, []).append(name)
-        except (OSError, ValueError):
-            unreadable.append(str(path))
 
-    duplicates = [group for group in hashes.values() if len(group) > 1]
+    def record_walk_error(error):
+        unreadable.append(str(getattr(error, "filename", None) or error))
+
+    # Prune ignored and symbolic-link directories before descending into them.
+    # This is more efficient than recursively listing a folder and filtering
+    # its contents afterward, especially in large Roblox projects.
+    for current_name, directory_names, file_names in os.walk(
+        root, topdown=True, followlinks=False, onerror=record_walk_error
+    ):
+        current = Path(current_name)
+        directory_names[:] = sorted(
+            name for name in directory_names
+            if name not in SKIP_DIRS
+            and not name.startswith(".")
+            and not (current / name).is_symlink()
+        )
+
+        for filename in sorted(file_names):
+            path = current / filename
+            if path.is_symlink() or path.suffix.lower() not in EXTENSIONS:
+                continue
+            try:
+                if not path.is_file():
+                    continue
+                relative = path.relative_to(root)
+                if path.stat().st_size > MAX_FILE_BYTES:
+                    oversized.append(relative.as_posix())
+                    continue
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                name = relative.as_posix()
+                files.append(name)
+                hashes.setdefault(digest, []).append(name)
+            except (OSError, ValueError) as error:
+                unreadable.append(str(path))
+
+    files.sort()
+    oversized.sort()
+    unreadable.sort()
+    duplicates = sorted(
+        (sorted(group) for group in hashes.values() if len(group) > 1),
+        key=lambda group: group[0],
+    )
     return {
         "root": str(root),
         "script_count": len(files),
