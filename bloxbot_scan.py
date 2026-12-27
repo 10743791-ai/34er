@@ -54,14 +54,20 @@ def scan_project(root):
                 if not path.is_file():
                     continue
                 relative = path.relative_to(root)
+                name = relative.as_posix()
                 if path.stat().st_size > MAX_FILE_BYTES:
-                    oversized.append(relative.as_posix())
+                    oversized.append(name)
                     continue
 
-                raw = path.read_bytes()
+                # Bound the actual read as well as checking stat size: a file
+                # can grow after stat() and must never cause an unbounded read.
+                with path.open("rb") as handle:
+                    raw = handle.read(MAX_FILE_BYTES + 1)
+                if len(raw) > MAX_FILE_BYTES:
+                    oversized.append(name)
+                    continue
                 source = raw.decode("utf-8")
                 digest = hashlib.sha256(raw).hexdigest()
-                name = relative.as_posix()
                 report = analyze_source(name, "Script file", source)
                 # Keep the digest calculated from the exact bytes read from disk.
                 report["sha256"] = digest
