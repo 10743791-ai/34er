@@ -15,6 +15,8 @@ from bloxbot_analysis import analyze_source
 EXTENSIONS = {".lua", ".luau"}
 SKIP_DIRS = {".git", ".svn", "node_modules", "__pycache__"}
 MAX_FILE_BYTES = 1_000_000
+MAX_PROJECT_SCRIPTS = 5_000
+MAX_TOTAL_SOURCE_BYTES = 50 * 1024 * 1024
 MAX_CLI_FINDINGS = 50
 
 
@@ -30,6 +32,8 @@ def scan_project(root):
     analysis = []
     finding_counts = Counter()
     omitted_findings = 0
+    total_source_bytes = 0
+    scan_limit_reached = False
 
     def record_walk_error(error):
         unreadable.append(str(getattr(error, "filename", None) or error))
@@ -50,6 +54,9 @@ def scan_project(root):
             path = current / filename
             if path.is_symlink() or path.suffix.lower() not in EXTENSIONS:
                 continue
+            if len(files) >= MAX_PROJECT_SCRIPTS:
+                scan_limit_reached = True
+                break
             try:
                 if not path.is_file():
                     continue
@@ -66,6 +73,10 @@ def scan_project(root):
                 if len(raw) > MAX_FILE_BYTES:
                     oversized.append(name)
                     continue
+                if total_source_bytes + len(raw) > MAX_TOTAL_SOURCE_BYTES:
+                    scan_limit_reached = True
+                    break
+                total_source_bytes += len(raw)
                 source = raw.decode("utf-8")
                 digest = hashlib.sha256(raw).hexdigest()
                 report = analyze_source(name, "Script file", source)
@@ -81,6 +92,8 @@ def scan_project(root):
                 )
             except (OSError, ValueError, UnicodeError):
                 unreadable.append(str(path))
+        if scan_limit_reached:
+            break
 
     files.sort()
     oversized.sort()
@@ -103,6 +116,13 @@ def scan_project(root):
             "info": finding_counts.get("info", 0),
         },
         "truncated_finding_count": omitted_findings,
+        "total_source_bytes": total_source_bytes,
+        "scan_limit_reached": scan_limit_reached,
+        "scan_limits": {
+            "max_scripts": MAX_PROJECT_SCRIPTS,
+            "max_total_source_bytes": MAX_TOTAL_SOURCE_BYTES,
+            "max_file_bytes": MAX_FILE_BYTES,
+        },
         "read_only": True,
     }
 
@@ -119,6 +139,9 @@ def main():
         parser.error(str(exc))
     print(f"Project: {result['root']}")
     print(f"Luau scripts found: {result['script_count']}")
+    print(f"Source bytes analysed: {result['total_source_bytes']}")
+    if result["scan_limit_reached"]:
+        print("Scan stopped at a safety limit. The project may contain more scripts.")
     print(
         "Static review hints: "
         f"{result['finding_counts']['warning']} warning(s), "
