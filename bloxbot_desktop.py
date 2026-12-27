@@ -4,11 +4,13 @@ Uses only Python's standard library. Scanning is read-only; edits require
 reviewing a diff and confirming an explicit approval prompt.
 """
 import hashlib
+import json
+import queue
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
 from urllib.request import urlopen
-import json
 
 from bloxbot_scan import scan_project
 from bloxbot_changes import apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
@@ -29,9 +31,14 @@ class BloxBotWindow:
         self.script_template = tk.StringVar(value="Server Script")
         self.reviewed_new_path = None
         self.reviewed_new_sha256 = None
-        self.connection = tk.StringVar(value='Studio: comprobando conexión local…')
+        self.connection = tk.StringVar(value="Studio: comprobando conexión local…")
+        self._connection_results = queue.Queue()
+        self._connection_check_running = False
+        self._connection_timer_id = None
+        self._closing = False
         self._build()
-        self.root.after(500, self.refresh_connection)
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self._schedule_connection_check(500)
 
     def _build(self):
         outer = ttk.Frame(self.root, padding=14)
@@ -107,34 +114,81 @@ class BloxBotWindow:
         footer = ttk.Frame(outer)
         footer.pack(fill="x", pady=(8, 0))
         ttk.Label(footer, text="BloxBot prototype • No Luau code is executed").pack(side="left")
-        ttk.Button(footer, text="Close", command=self.root.destroy).pack(side="right")
+        ttk.Button(footer, text="Close", command=self.close).pack(side="right")
 
+
+    def _schedule_connection_check(self, delay_ms=3000):
+        if self._closing:
+            return
+        if self._connection_timer_id is not None:
+            try:
+                self.root.after_cancel(self._connection_timer_id)
+            except tk.TclError:
+                pass
+        self._connection_timer_id = self.root.after(delay_ms, self.refresh_connection)
 
     def refresh_connection(self):
-        """Read local companion health; never sends commands to Studio."""
+        """Start a non-blocking read of the local companion health endpoint."""
+        self._connection_timer_id = None
+        if self._closing or self._connection_check_running:
+            return
+
+        self._connection_check_running = True
+        self.connection.set("BloxBot service: checking local connection…")
+        worker = threading.Thread(target=self._fetch_connection_status, daemon=True)
+        worker.start()
+        self.root.after(100, self._poll_connection_result)
+
+    def _fetch_connection_status(self):
         try:
             with urlopen("http://127.0.0.1:8765/health", timeout=1.2) as response:
                 if response.status != 200:
                     raise OSError(f"HTTP {response.status}")
                 data = json.loads(response.read(8192).decode("utf-8"))
-            if data.get("app") != "BloxBot" or data.get("status") != "running":
+
+            if not isinstance(data, dict) or data.get("app") != "BloxBot" or data.get("status") != "running":
                 raise ValueError("Unexpected response from local service")
-            if data.get("studio_connected"):
+
+            if data.get("studio_connected") is True:
                 place = data.get("place_id")
                 game = data.get("game_id")
                 version = data.get("place_version")
-                self.connection.set(
-                    f"Studio: CONNECTED | Place ID: {place or '—'} | Game ID: {game or '—'} | Version: {version or '—'}"
+                place_text = place if place is not None else "—"
+                game_text = game if game is not None else "—"
+                version_text = version if version is not None else "—"
+                result = (
+                    f"Studio: CONNECTED | Place ID: {place_text} | "
+                    f"Game ID: {game_text} | Version: {version_text}"
                 )
             else:
-                self.connection.set("Studio: NOT CONNECTED | Start app.py, then click BloxBot in Studio.")
-        except (OSError, ValueError, json.JSONDecodeError):
-            self.connection.set("BloxBot service: OFFLINE | Start app.py in the repository folder.")
-        finally:
+                result = "Studio: NOT CONNECTED | Start app.py, then click BloxBot in Studio."
+        except (OSError, ValueError, TypeError):
+            result = "BloxBot service: OFFLINE | Start app.py in the repository folder."
+
+        self._connection_results.put(result)
+
+    def _poll_connection_result(self):
+        if self._closing:
+            return
+        try:
+            result = self._connection_results.get_nowait()
+        except queue.Empty:
+            self.root.after(100, self._poll_connection_result)
+            return
+
+        self._connection_check_running = False
+        self.connection.set(result)
+        self._schedule_connection_check(3000)
+
+    def close(self):
+        self._closing = True
+        if self._connection_timer_id is not None:
             try:
-                self.root.after(3000, self.refresh_connection)
+                self.root.after_cancel(self._connection_timer_id)
             except tk.TclError:
                 pass
+            self._connection_timer_id = None
+        self.root.destroy()
 
     def choose_folder(self):
         selected = filedialog.askdirectory(title="Select your Roblox project folder")
