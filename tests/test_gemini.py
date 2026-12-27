@@ -30,6 +30,20 @@ class FakeResponse:
         return self.payload[:limit]
 
 
+class RawResponse:
+    def __init__(self, payload):
+        self.payload = json.dumps(payload).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, limit):
+        return self.payload[:limit]
+
+
 class GeminiClientTests(unittest.TestCase):
     def test_request_sends_source_in_json_and_keeps_key_out_of_url(self):
         response = FakeResponse({
@@ -93,6 +107,25 @@ class GeminiClientTests(unittest.TestCase):
                 None, None, 307, "Temporary Redirect", {}, "https://other.example/"
             )
         )
+
+    def test_blocked_prompt_is_reported_without_generic_invalid_response(self):
+        with patch("bloxbot_gemini.build_opener") as build_opener:
+            build_opener.return_value.open.return_value = RawResponse({
+                "promptFeedback": {"blockReason": "SAFETY"},
+            })
+            with self.assertRaisesRegex(GeminiAPIError, "políticas de seguridad"):
+                propose_change("print('x')", "Improve this script.", "key")
+
+    def test_truncated_response_is_rejected(self):
+        with patch("bloxbot_gemini.build_opener") as build_opener:
+            build_opener.return_value.open.return_value = RawResponse({
+                "candidates": [{
+                    "finishReason": "MAX_TOKENS",
+                    "content": {"parts": [{"text": "{}"}]},
+                }],
+            })
+            with self.assertRaisesRegex(GeminiAPIError, "cortó la propuesta"):
+                propose_change("print('x')", "Improve this script.", "key")
 
 
 if __name__ == "__main__":

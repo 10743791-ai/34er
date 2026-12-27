@@ -2,6 +2,7 @@
 import json
 import os
 import re
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -97,7 +98,7 @@ def propose_change(source, instruction, api_key=None, model=None):
         else:
             message = f"Gemini respondió con HTTP {exc.code}. Revisa el modelo y la clave."
         raise GeminiAPIError(message) from None
-    except (URLError, OSError):
+    except (URLError, OSError, HTTPException, TimeoutError):
         raise GeminiAPIError(
             "No se pudo conectar con Gemini. Comprueba la conexión a internet e inténtalo de nuevo."
         ) from None
@@ -106,13 +107,33 @@ def propose_change(source, instruction, api_key=None, model=None):
         raise GeminiAPIError("La respuesta de Gemini supera el límite de seguridad de 1 MB.")
     try:
         response_data = json.loads(raw.decode("utf-8"))
+        if not isinstance(response_data, dict):
+            raise TypeError
+        prompt_feedback = response_data.get("promptFeedback")
+        if isinstance(prompt_feedback, dict) and prompt_feedback.get("blockReason"):
+            raise GeminiAPIError(
+                "Gemini bloqueó la solicitud por las políticas de seguridad."
+            )
         candidate = response_data["candidates"][0]
+        if not isinstance(candidate, dict):
+            raise TypeError
+        finish_reason = candidate.get("finishReason")
+        if finish_reason == "MAX_TOKENS":
+            raise GeminiAPIError(
+                "Gemini cortó la propuesta por el límite de respuesta. Simplifica la solicitud e inténtalo otra vez."
+            )
+        if finish_reason in {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"}:
+            raise GeminiAPIError(
+                "Gemini bloqueó la respuesta por las políticas de seguridad."
+            )
         parts = candidate["content"]["parts"]
         response_text = "".join(
             part["text"] for part in parts
             if isinstance(part, dict) and isinstance(part.get("text"), str)
         )
         result = json.loads(response_text)
+    except GeminiAPIError:
+        raise
     except (KeyError, IndexError, TypeError, ValueError, UnicodeDecodeError):
         raise GeminiAPIError(
             "Gemini no devolvió una propuesta válida. Puedes ajustar la solicitud e intentarlo otra vez."
