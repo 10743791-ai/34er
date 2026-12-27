@@ -7,7 +7,7 @@ BloxBot is a lightweight Windows companion for Roblox Studio. This repository is
 - Local companion bound only to `127.0.0.1:8765`.
 - Health endpoint reports heartbeat age/timeout, connection status, and the open experience Place ID, Game ID, and place version. Heartbeat data is size-limited and validated before shared state changes.
 - Studio plugin can connect/disconnect, reports connection state changes, and automatically retries failed localhost requests with backoff (5–30 seconds); normal heartbeats run every 15 seconds.
-- Read-only Luau scanner inventories `.lua` and `.luau` files and detects exact duplicates by SHA-256.
+- Read-only Luau scanner inventories `.lua` and `.luau` files, prunes ignored folders, reports oversized/unreadable files, and detects exact duplicates by SHA-256.
 - Desktop connection checks run in a worker thread so slow localhost responses do not freeze the Tkinter window.
 - A lightweight desktop window lets you scan projects, edit existing scripts with approval, create new `.lua`/`.luau` scripts after reviewing a diff, and insert starter templates for server, client, and module scripts.
 - Automated tests cover API validation/timeout, scanning, guarded edits, atomic writes, backup integrity, reversible restores, and stale-preview protection.
@@ -61,7 +61,7 @@ py -3 bloxbot_scan.py "C:\\Users\\YOUR_USER\\Documents\\MyRobloxProject"
 Replace the example path with your actual project folder. The scanner:
 - Lists `.lua` and `.luau` files while pruning ignored/hidden/dependency directories.
 - Finds exact duplicate files.
-- Skips hidden folders and common dependency folders.
+- Reports oversized and unreadable scripts.
 - Does not edit, move, or delete project files.
 
 ## 5. Run tests
