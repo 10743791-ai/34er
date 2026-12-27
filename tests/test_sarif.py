@@ -39,7 +39,7 @@ class SarifExportTests(unittest.TestCase):
         self.assertEqual(len(fingerprint), 64)
 
         serialized = json.dumps(result)
-        for private_value in ("private-token", "private source", "123", "sha256"):
+        for private_value in ("private-token", "private source", "place_id", "a" * 64):
             self.assertNotIn(private_value, serialized)
 
     def test_fingerprint_is_stable_and_changes_with_location(self):
