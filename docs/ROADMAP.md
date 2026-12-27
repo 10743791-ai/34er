@@ -62,7 +62,7 @@ BloxBot remains a local Windows companion prototype. Completed code is not consi
 ## Automated checks and acceptance
 
 - [x] GitHub Actions workflow compiles Python files and runs unit tests on Python 3.10, 3.11, and 3.12 for pushes and pull requests.
-- [x] 26 unit tests passed in the development environment during the latest local validation.
+- [x] 37 unit tests passed in GitHub Actions on Python 3.10, 3.11, and 3.12.
 - [x] Confirm the GitHub Actions run completes successfully for the current code on Python 3.10, 3.11, and 3.12.
 - [ ] Verify the full app and plugin together on Windows and Roblox Studio.
 
