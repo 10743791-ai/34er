@@ -3,6 +3,7 @@
 Uses only Python's standard library. Scanning is read-only; edits require
 reviewing a diff and confirming an explicit approval prompt.
 """
+import hashlib
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from pathlib import Path
@@ -21,6 +22,7 @@ class BloxBotWindow:
         self.status = tk.StringVar(value="Choose a Roblox project folder to begin.")
         self.selected_script = tk.StringVar()
         self.selected_backup = tk.StringVar()
+        self.reviewed_sha256 = None
         self._build()
 
     def _build(self):
@@ -130,6 +132,7 @@ class BloxBotWindow:
             content = target.read_text(encoding="utf-8")
             self.proposal.delete("1.0", "end")
             self.proposal.insert("1.0", content)
+            self.reviewed_sha256 = None
             self.status.set(f"Loaded {relative}. Original file is still unchanged.")
             self.preview_diff()
         except (OSError, ValueError) as exc:
@@ -146,6 +149,7 @@ class BloxBotWindow:
             original = target.read_text(encoding="utf-8")
             proposed = self.proposal.get("1.0", "end-1c")
             diff = make_diff(relative, original, proposed)
+            self.reviewed_sha256 = hashlib.sha256(target.read_bytes()).hexdigest()
             self._write(self.diff_output, diff or "No differences.")
             self.status.set("Diff preview generated. Review every change before applying.")
         except (OSError, ValueError) as exc:
@@ -168,12 +172,19 @@ class BloxBotWindow:
             if not approved:
                 self.status.set("Change cancelled. Original file remains unchanged.")
                 return
-            result = apply_proposal(root, relative, self.proposal.get("1.0", "end-1c"), approved=True)
+            if self.reviewed_sha256 is None:
+                raise ValueError("Preview the diff again before applying this proposal.")
+            result = apply_proposal(
+                root, relative, self.proposal.get("1.0", "end-1c"),
+                approved=True, expected_original_sha256=self.reviewed_sha256
+            )
+            self.reviewed_sha256 = None
             self.status.set(f"Applied {result['target']}. Backup: {result['backup_id']}")
             messagebox.showinfo("Change applied", f"Backup created:\n{result['backup_file']}")
             self.refresh_backups()
             self.preview_diff()
         except (OSError, ValueError, PermissionError) as exc:
+            self.reviewed_sha256 = None
             messagebox.showerror("Change not applied", str(exc))
 
     def refresh_backups(self):
