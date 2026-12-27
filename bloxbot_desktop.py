@@ -225,6 +225,7 @@ class BloxBotWindow:
                 f"Scripts skipped: {summary.get('skipped_scripts', 0)}",
                 f"Warnings: {summary.get('warning_count', 0)}",
                 f"Review hints: {summary.get('info_count', 0)}",
+                f"Additional hints omitted by safety limit: {summary.get('omitted_finding_count', 0)}",
                 f"Duplicate script groups: {summary.get('duplicate_script_group_count', 0)}",
                 "",
                 "SCRIPT ANALYSIS",
@@ -245,6 +246,9 @@ class BloxBotWindow:
                         f"  [{finding.get('severity', 'info').upper()}] "
                         f"Line {finding.get('line', '?')}: {finding.get('message', 'Review this script.')}"
                     )
+                omitted = script.get("findings_truncated", 0)
+                if omitted:
+                    lines.append(f"  Additional hints omitted by safety limit: {omitted}")
                 lines.append("")
 
             skipped = data.get("skipped_scripts", [])
