@@ -233,9 +233,40 @@ class BloxBotWindow:
                 f"Additional hints omitted by safety limit: {summary.get('omitted_finding_count', 0)}",
                 f"Duplicate script groups: {summary.get('duplicate_script_group_count', 0)}",
                 "",
-                "SCRIPT ANALYSIS",
+                "CHANGES SINCE PREVIOUS SCAN",
                 "-" * 60,
             ]
+            changes = data.get("changes") or {}
+            counts = changes.get("counts") or {}
+            if not changes.get("available"):
+                lines.append(
+                    f"First scan: baseline saved for {changes.get('baseline_scripts', 0)} script(s)."
+                )
+            else:
+                lines.append(
+                    "Added: {added} | Removed: {removed} | Modified: {modified} | "
+                    "Unchanged: {unchanged} | Unavailable: {unavailable} | Recovered: {recovered}".format(
+                        added=counts.get("added", 0),
+                        removed=counts.get("removed", 0),
+                        modified=counts.get("modified", 0),
+                        unchanged=counts.get("unchanged", 0),
+                        unavailable=counts.get("unavailable", 0),
+                        recovered=counts.get("recovered", 0),
+                    )
+                )
+                for item in changes.get("items", []):
+                    detail = f" — {item.get('reason')}" if item.get("reason") else ""
+                    lines.append(
+                        f"  [{item.get('status', 'changed').upper()}] "
+                        f"{item.get('path', '—')}{detail}"
+                    )
+                if not changes.get("items"):
+                    lines.append("No script changes detected.")
+            lines.extend([
+                "",
+                "SCRIPT ANALYSIS",
+                "-" * 60,
+            ])
 
             for script in data.get("scripts", []):
                 lines.append(f"{script.get('class_name', 'Script')}: {script.get('path', '—')}")
