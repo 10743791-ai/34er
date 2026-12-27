@@ -211,6 +211,15 @@ class BloxBotHTTPTests(unittest.TestCase):
             })
         self.assertEqual(bad_depth.exception.code, 400)
 
+    def test_cancel_scan_releases_the_active_session(self):
+        started = self.start_scan()
+        with self.post_path("/studio/scan/cancel", {
+            "scan_id": started["scan_id"], "token": started["token"]
+        }) as response:
+            self.assertTrue(json.loads(response.read())["cancelled"])
+        replacement = self.start_scan()
+        self.assertNotEqual(replacement["scan_id"], started["scan_id"])
+
     def test_completed_scan_expires_from_active_session(self):
         started = self.start_scan()
         with app.SCAN_LOCK:
