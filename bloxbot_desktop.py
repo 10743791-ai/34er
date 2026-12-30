@@ -519,9 +519,12 @@ class BloxBotWindow:
                     lines.append("  No automated review hints.")
                 for finding in findings:
                     lines.append(
-                        f"  [{finding.get('severity', 'info').upper()}] "
-                        f"Line {finding.get('line', '?')}: {finding.get('message', 'Review this script.')}"
+                        f"  [{finding.get('nivel', 'bajo').upper()}] "
+                        f"{finding.get('titulo', finding.get('code', 'Aviso'))} — "
+                        f"línea {finding.get('line', '?')}"
                     )
+                    lines.append(f"      {finding.get('explicacion', finding.get('message', 'Revisa este aviso.'))}")
+                    lines.append(f"      Qué revisar: {finding.get('que_revisar', 'Revisa manualmente este aviso.')}")
                 omitted = script.get("findings_truncated", 0)
                 if omitted:
                     lines.append(f"  Additional hints omitted by safety limit: {omitted}")
@@ -703,14 +706,22 @@ class BloxBotWindow:
             for report in result.get("analysis", [])
             for finding in report.get("findings", [])
         ]
+        risk_order = {"alto": 0, "medio": 1, "bajo": 2}
+        review_items.sort(key=lambda item: (
+            risk_order.get(item[1].get("nivel", "bajo"), 3),
+            item[0], item[1].get("line", 0),
+        ))
         lines.extend(["", "STATIC REVIEW HINTS", "-" * 50])
         if not review_items:
             lines.append("No automated review hints found.")
         for path, finding in review_items[:100]:
             lines.append(
-                f"  [{finding.get('severity', 'info').upper()}] "
-                f"{path}:{finding.get('line', '?')} — {finding.get('message', 'Review this script.')}"
+                f"  [{finding.get('nivel', 'bajo').upper()}] "
+                f"{finding.get('titulo', finding.get('code', 'Aviso'))} — "
+                f"{path}:{finding.get('line', '?')}"
             )
+            lines.append(f"      {finding.get('explicacion', finding.get('message', 'Revisa este aviso.'))}")
+            lines.append(f"      Qué revisar: {finding.get('que_revisar', 'Revisa manualmente este aviso.')}")
         omitted = max(0, len(review_items) - 100) + result.get("truncated_finding_count", 0)
         if omitted:
             lines.append(f"  {omitted} additional hint(s) not displayed.")
