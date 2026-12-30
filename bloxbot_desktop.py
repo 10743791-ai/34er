@@ -508,28 +508,37 @@ class BloxBotWindow:
                 "-" * 60,
             ])
 
-            for script in data.get("scripts", []):
+            scripts = data.get("scripts", [])
+            for script in scripts:
                 lines.append(f"{script.get('class_name', 'Script')}: {script.get('path', '—')}")
                 lines.append(
                     f"  {script.get('line_count', 0)} lines | "
                     f"{script.get('byte_count', 0)} bytes | SHA-256 {script.get('sha256', '—')}"
                 )
-                findings = script.get("findings") or []
-                if not findings:
-                    lines.append("  No automated review hints.")
-                for finding in findings:
-                    lines.append(
-                        f"  [{finding.get('nivel', 'bajo').upper()}] "
-                        f"{finding.get('titulo', finding.get('code', 'Aviso'))} — "
-                        f"línea {finding.get('line', '?')}"
-                    )
-                    lines.append(f"      {finding.get('explicacion', finding.get('message', 'Revisa este aviso.'))}")
-                    lines.append(f"      Qué revisar: {finding.get('que_revisar', 'Revisa manualmente este aviso.')}")
                 omitted = script.get("findings_truncated", 0)
                 if omitted:
                     lines.append(f"  Additional hints omitted by safety limit: {omitted}")
-                lines.append("")
 
+            studio_findings = [
+                (script, finding)
+                for script in scripts
+                for finding in (script.get("findings") or [])
+            ]
+            risk_order = {"alto": 0, "medio": 1, "bajo": 2}
+            studio_findings.sort(key=lambda item: (
+                risk_order.get(item[1].get("nivel", "bajo"), 3),
+                item[0].get("path", ""), item[1].get("line", 0),
+            ))
+            if not studio_findings:
+                lines.append("No automated review hints.")
+            for script, finding in studio_findings:
+                lines.append(
+                    f"  [{finding.get('nivel', 'bajo').upper()}] "
+                    f"{finding.get('titulo', finding.get('code', 'Aviso'))} — "
+                    f"{script.get('path', '—')}:{finding.get('line', '?')}"
+                )
+                lines.append(f"      {finding.get('explicacion', finding.get('message', 'Revisa este aviso.'))}")
+                lines.append(f"      Qué revisar: {finding.get('que_revisar', 'Revisa manualmente este aviso.')}")
             skipped = data.get("skipped_scripts", [])
             if skipped:
                 lines.extend(["SKIPPED SCRIPTS", "-" * 60])
