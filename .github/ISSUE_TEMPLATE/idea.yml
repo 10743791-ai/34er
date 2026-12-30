@@ -1,0 +1,24 @@
+name: Compartir una idea
+description: Propón una mejora para BloxBot.
+title: "[Idea] "
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: "No pegues contraseñas, claves ni código privado de tu juego."
+  - type: textarea
+    id: que_hacer
+    attributes:
+      label: ¿Qué quieres que BloxBot haga?
+      description: Describe la función o mejora que te gustaría ver.
+      placeholder: "Me gustaría que BloxBot..."
+    validations:
+      required: true
+  - type: textarea
+    id: para_que
+    attributes:
+      label: ¿Para qué te sirve?
+      description: Cuéntanos qué problema resolvería o cómo te ayudaría.
+      placeholder: "Esto me ayudaría a..."
+    validations:
+      required: true
