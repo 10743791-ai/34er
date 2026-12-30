@@ -4,6 +4,7 @@ import unittest
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from http.server import ThreadingHTTPServer
+from unittest.mock import patch
 import time
 
 import app
@@ -37,12 +38,15 @@ class BloxBotHTTPTests(unittest.TestCase):
             app.LATEST_SCAN = None
             app.PREVIOUS_SCAN_INDEX = None
 
-    def post_path(self, path, data, content_type="application/json"):
+    def post_path(self, path, data, content_type="application/json", extra_headers=None):
         body = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
+        headers = {"Content-Type": content_type}
+        if extra_headers:
+            headers.update(extra_headers)
         request = Request(
             self.base + path,
             data=body,
-            headers={"Content-Type": content_type},
+            headers=headers,
             method="POST",
         )
         return urlopen(request, timeout=3)
@@ -70,6 +74,32 @@ class BloxBotHTTPTests(unittest.TestCase):
         self.assertFalse(data["write_access"])
         self.assertFalse(data["studio_connected"])
         self.assertIsNone(data["heartbeat_age_seconds"])
+
+    def test_rejects_non_local_host_and_origin(self):
+        request = Request(
+            self.base + "/health",
+            headers={"Host": "attacker.example"},
+        )
+        with self.assertRaises(HTTPError) as bad_host:
+            urlopen(request, timeout=2)
+        self.assertEqual(bad_host.exception.code, 403)
+
+        with self.assertRaises(HTTPError) as bad_origin:
+            self.post_path(
+                "/heartbeat",
+                {"studio_version": "test"},
+                extra_headers={"Origin": "https://attacker.example"},
+            )
+        self.assertEqual(bad_origin.exception.code, 403)
+
+    def test_accepts_local_host_and_origin(self):
+        local_origin = f"http://localhost:{self.server.server_port}"
+        with self.post_path(
+            "/heartbeat",
+            {"studio_version": "test"},
+            extra_headers={"Origin": local_origin},
+        ) as response:
+            self.assertEqual(response.status, 200)
 
     def test_valid_heartbeat_updates_connection_and_metadata(self):
         payload = {
@@ -143,6 +173,8 @@ class BloxBotHTTPTests(unittest.TestCase):
                 {"kind": "script", "path": "ServerScriptService.Main",
                  "class_name": "Script",
                  "source": "-- TODO fix this\nwhile true do\n    print('running')\nend"},
+                {"kind": "script", "path": "ReplicatedStorage.UnusedModule",
+                 "class_name": "ModuleScript", "source": "return {}"},
             ],
         }
         with self.post_path("/studio/scan/chunk", payload) as response:
@@ -160,10 +192,15 @@ class BloxBotHTTPTests(unittest.TestCase):
             latest = json.loads(response.read())
 
         self.assertFalse(latest["changes"]["available"])
-        self.assertEqual(latest["changes"]["baseline_scripts"], 1)
+        self.assertEqual(latest["changes"]["baseline_scripts"], 2)
         self.assertEqual(latest["summary"]["instance_count"], 1)
-        self.assertEqual(latest["summary"]["script_count"], 1)
+        self.assertEqual(latest["summary"]["script_count"], 2)
         self.assertEqual(latest["summary"]["warning_count"], 1)
+        self.assertEqual(
+            latest["possible_unreferenced_modules"],
+            ["ReplicatedStorage.UnusedModule"],
+        )
+        self.assertEqual(latest["summary"]["possible_unreferenced_module_count"], 1)
         self.assertEqual(latest["inventory"][0]["name"], "Part")
         self.assertEqual(latest["scripts"][0]["findings"][0]["code"], "todo-marker")
         self.assertFalse(latest["source_retained"])
@@ -191,6 +228,62 @@ class BloxBotHTTPTests(unittest.TestCase):
             **base, "sequence": 0, "items": [item]
         }) as response:
             self.assertEqual(response.status, 200)
+
+    def test_rejects_non_ascii_scan_auth_with_http_error(self):
+        started = self.start_scan()
+        with self.assertRaises(HTTPError) as error:
+            self.post_path("/studio/scan/chunk", {
+                "scan_id": started["scan_id"],
+                "token": "tókén",
+                "sequence": 0,
+                "items": [{
+                    "kind": "instance", "path": "Workspace", "name": "Workspace",
+                    "class_name": "Workspace", "depth": 1,
+                }],
+            })
+        self.assertEqual(error.exception.code, 400)
+
+    def test_scan_error_response_is_sent_after_releasing_lock(self):
+        self.start_scan()
+        lock_states = []
+        original_send = app.Handler._send
+
+        def observe_send(handler, status, payload):
+            if status == 409:
+                lock_states.append(app.SCAN_LOCK.locked())
+            return original_send(handler, status, payload)
+
+        with patch.object(app.Handler, "_send", new=observe_send):
+            with self.assertRaises(HTTPError) as error:
+                self.start_scan()
+        self.assertEqual(error.exception.code, 409)
+        self.assertEqual(lock_states, [False])
+
+    def test_chunk_error_response_is_sent_after_releasing_lock(self):
+        started = self.start_scan()
+        with app.SCAN_LOCK:
+            app.ACTIVE_SCAN["next_sequence"] = 1
+        lock_states = []
+        original_send = app.Handler._send
+
+        def observe_send(handler, status, payload):
+            if status == 409:
+                lock_states.append(app.SCAN_LOCK.locked())
+            return original_send(handler, status, payload)
+
+        with patch.object(app.Handler, "_send", new=observe_send):
+            with self.assertRaises(HTTPError) as error:
+                self.post_path("/studio/scan/chunk", {
+                    "scan_id": started["scan_id"],
+                    "token": started["token"],
+                    "sequence": 0,
+                    "items": [{
+                        "kind": "instance", "path": "Workspace", "name": "Workspace",
+                        "class_name": "Workspace", "depth": 1,
+                    }],
+                })
+        self.assertEqual(error.exception.code, 409)
+        self.assertEqual(lock_states, [False])
 
     def test_scan_rejects_oversized_script_and_invalid_depth(self):
         started = self.start_scan()

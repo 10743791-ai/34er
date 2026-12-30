@@ -239,6 +239,23 @@ local function getDepth(instance)
     return depth
 end
 
+local function truncateUtf8(value, maxBytes)
+    value = tostring(value)
+    if #value <= maxBytes then
+        return value
+    end
+
+    local result = string.sub(value, 1, maxBytes)
+    while #result > 0 do
+        local valid, length = pcall(utf8.len, result)
+        if valid and length then
+            return result
+        end
+        result = string.sub(result, 1, #result - 1)
+    end
+    return ""
+end
+
 local function cancelScan(scanId, token)
     if not scanId or not token then
         return
@@ -369,10 +386,10 @@ local function runReadOnlyScan()
                 return instance:GetFullName()
             end)
             local path = pathOk and tostring(fullName) or ("[path unavailable #" .. tostring(index) .. "]")
-            path = string.sub(path, 1, 512)
+            path = truncateUtf8(path, 512)
 
-            local instanceName = string.sub(tostring(instance.Name), 1, 200)
-            local className = string.sub(tostring(instance.ClassName), 1, 100)
+            local instanceName = truncateUtf8(instance.Name, 200)
+            local className = truncateUtf8(instance.ClassName, 100)
             addItem({
                 kind = "instance",
                 path = path,

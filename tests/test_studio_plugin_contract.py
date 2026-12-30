@@ -40,6 +40,11 @@ class StudioPluginSafetyContractTests(unittest.TestCase):
         )
         self.assertIn("cancelScan(scanId, token)", self.source)
 
+    def test_explorer_text_is_truncated_at_utf8_boundaries(self):
+        self.assertIn("local function truncateUtf8(value, maxBytes)", self.source)
+        self.assertIn("truncateUtf8(path, 512)", self.source)
+        self.assertIn("truncateUtf8(instance.Name, 200)", self.source)
+
 
 if __name__ == "__main__":
     unittest.main()

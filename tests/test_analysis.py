@@ -79,6 +79,51 @@ class BloxBotAnalysisTests(unittest.TestCase):
         codes = {finding["code"] for finding in result["findings"]}
         self.assertNotIn("possible-busy-loop", codes)
 
+    def test_detects_later_non_yielding_loop(self):
+        result = analyze_source(
+            "Main", "Script",
+            "while true do\n"
+            "    task.wait()\n"
+            "end\n"
+            "while true do\n"
+            "    print('busy')\n"
+            "end\n",
+        )
+        busy_loops = [
+            finding for finding in result["findings"]
+            if finding["code"] == "possible-busy-loop"
+        ]
+        self.assertEqual([finding["line"] for finding in busy_loops], [4])
+
+    def test_detects_yield_in_single_line_loop(self):
+        result = analyze_source(
+            "Main", "Script", "while true do task.wait(1) end\n"
+        )
+        self.assertNotIn(
+            "possible-busy-loop",
+            {finding["code"] for finding in result["findings"]},
+        )
+
+    def test_method_named_wait_is_not_legacy_global_wait(self):
+        result = analyze_source(
+            "Main", "Script", "object:wait(1)\nobject:spawn(fn)\nobject:delay(1, fn)\n"
+        )
+        self.assertFalse({
+            "legacy-wait", "legacy-spawn", "legacy-delay",
+        } & {finding["code"] for finding in result["findings"]})
+
+    def test_unterminated_quoted_string_does_not_hide_later_lines(self):
+        result = analyze_source(
+            "Main", "Script",
+            'local text = "unterminated\n'
+            "local code = loadstring(source)\n",
+        )
+        finding = next(
+            finding for finding in result["findings"]
+            if finding["code"] == "dynamic-code"
+        )
+        self.assertEqual(finding["line"], 2)
+
     def test_reports_dynamic_code_and_empty_scripts(self):
         dynamic = analyze_source("A", "ModuleScript", "local f = loadstring(code)\n")
         self.assertIn("dynamic-code", {finding["code"] for finding in dynamic["findings"]})
@@ -100,6 +145,27 @@ class BloxBotAnalysisTests(unittest.TestCase):
         self.assertEqual(result["duplicate_script_groups"], [["A", "B"]])
         self.assertEqual(len(result["scripts"]), 2)
         self.assertEqual(result["skipped_scripts"][0]["reason"], "read_error")
+
+    def test_reports_module_scripts_without_textual_references(self):
+        result = analyze_scripts([
+            {"path": "ReplicatedStorage.UnusedModule", "class_name": "ModuleScript",
+             "source": "return {}"},
+            {"path": "ReplicatedStorage.UsedModule", "class_name": "ModuleScript",
+             "source": "return {}"},
+            {"path": "ServerScriptService.Main", "class_name": "Script",
+             "source": "require(game.ReplicatedStorage.UsedModule)"},
+        ])
+        self.assertEqual(
+            result["possible_unreferenced_modules"],
+            ["ReplicatedStorage.UnusedModule"],
+        )
+
+    def test_does_not_classify_regular_scripts_as_unreferenced_modules(self):
+        result = analyze_scripts([
+            {"path": "ServerScriptService.Main", "class_name": "Script",
+             "source": "print('runs automatically')"},
+        ])
+        self.assertEqual(result["possible_unreferenced_modules"], [])
 
 
 if __name__ == "__main__":

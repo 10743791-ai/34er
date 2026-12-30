@@ -9,6 +9,11 @@ from collections import Counter
 
 MAX_FINDINGS_PER_SCRIPT = 20
 LONG_BRACKET_OPEN = re.compile(r"\[(=*)\[")
+BLOCK_EVENT_PATTERN = re.compile(
+    r"(?P<loop>\bwhile\s+true\s+do\b)"
+    r"|(?P<keyword>\bfunction\b|\bif\b|\bdo\b|\brepeat\b|\bend\b|\buntil\b)"
+    r"|(?P<yield>\btask\.wait\s*\(|(?<![\w.:])wait\s*\(|:Wait\s*\()"
+)
 
 
 RULES = (
@@ -21,19 +26,19 @@ RULES = (
     (
         "legacy-wait",
         "info",
-        re.compile(r"(?<![\w.])wait\s*\("),
+        re.compile(r"(?<![\w.:])wait\s*\("),
         "Uses wait(); consider task.wait() for modern scheduling.",
     ),
     (
         "legacy-spawn",
         "info",
-        re.compile(r"(?<![\w.])spawn\s*\("),
+        re.compile(r"(?<![\w.:])spawn\s*\("),
         "Uses spawn(); consider task.spawn() where appropriate.",
     ),
     (
         "legacy-delay",
         "info",
-        re.compile(r"(?<![\w.])delay\s*\("),
+        re.compile(r"(?<![\w.:])delay\s*\("),
         "Uses delay(); consider task.delay() where appropriate.",
     ),
 )
@@ -68,10 +73,15 @@ def _mask_non_code(source):
             while index < length:
                 char = source[index]
                 if char == "\\":
-                    index += 2
+                    if source.startswith("\r\n", index + 1):
+                        index += 3
+                    else:
+                        index += 2
                     continue
                 if char == quote:
                     index += 1
+                    break
+                if char in "\r\n":
                     break
                 index += 1
             _mask_region(code_chars, source, start, min(index, length))
@@ -155,32 +165,54 @@ def analyze_source(path, class_name, source):
                 "message": "Contains a TODO/FIXME/HACK marker that may need attention.",
             })
 
-    loop_match = re.search(r"\bwhile\s+true\s+do\b", code_only)
-    if loop_match:
-        loop_line_index = code_only.count("\n", 0, loop_match.start())
-        loop_line = code_lines[loop_line_index]
-        loop_indent = len(loop_line) - len(loop_line.lstrip(" \t"))
-        body_lines = []
-        for body_line in code_lines[loop_line_index + 1:]:
-            end_match = re.match(r"^([ \t]*)end\b", body_line)
-            if end_match:
-                end_indent = len(end_match.group(1))
-                if end_indent <= loop_indent:
-                    break
-            body_lines.append(body_line)
+    block_stack = []
+    yield_count = 0
+    current_line = 1
+    previous_position = 0
 
-        loop_body = "\n".join(body_lines)
-        has_obvious_yield = re.search(
-            r"\btask\.wait\s*\(|(?<![\w.])wait\s*\(|:Wait\s*\(|\.Heartbeat:Wait\s*\(",
-            loop_body,
-        )
-        if not has_obvious_yield:
-            add_finding({
-                "code": "possible-busy-loop",
-                "severity": "warning",
-                "line": loop_line_index + 1,
-                "message": "Infinite loop has no obvious yield; review to avoid freezing or high CPU use.",
+    def report_busy_loop(loop_line):
+        add_finding({
+            "code": "possible-busy-loop",
+            "severity": "warning",
+            "line": loop_line,
+            "message": "Infinite loop has no obvious yield; review to avoid freezing or high CPU use.",
+        })
+
+    for event_match in BLOCK_EVENT_PATTERN.finditer(code_only):
+        current_line += code_only.count("\n", previous_position, event_match.start())
+        event_line = current_line
+        current_line += code_only.count("\n", event_match.start(), event_match.end())
+        previous_position = event_match.end()
+
+        if event_match.group("loop"):
+            block_stack.append({
+                "keyword": "do",
+                "loop_line": event_line,
+                "yield_count": yield_count,
             })
+        elif event_match.group("yield"):
+            yield_count += 1
+        else:
+            keyword = event_match.group("keyword")
+            if keyword in {"function", "if", "do", "repeat"}:
+                block_stack.append({"keyword": keyword})
+            elif keyword == "until":
+                if block_stack and block_stack[-1]["keyword"] == "repeat":
+                    block_stack.pop()
+            elif keyword == "end" and block_stack:
+                block = block_stack.pop()
+                if (
+                    "loop_line" in block
+                    and block["yield_count"] == yield_count
+                ):
+                    report_busy_loop(block["loop_line"])
+
+    for block in block_stack:
+        if (
+            "loop_line" in block
+            and block["yield_count"] == yield_count
+        ):
+            report_busy_loop(block["loop_line"])
 
     return {
         "path": path,
@@ -198,6 +230,7 @@ def analyze_scripts(records):
     reports = []
     skipped = []
     hashes = {}
+    source_records = []
 
     for record in records:
         path = record["path"]
@@ -211,9 +244,22 @@ def analyze_scripts(records):
             })
             continue
 
+        source_records.append(record)
         report = analyze_source(path, class_name, source)
         reports.append(report)
         hashes.setdefault(report["sha256"], []).append(path)
+
+    possible_unreferenced_modules = []
+    for record in source_records:
+        if record.get("class_name") != "ModuleScript":
+            continue
+        path = record["path"]
+        name = path.rsplit(".", 1)[-1]
+        if name and not any(
+            other["path"] != path and name in other.get("source", "")
+            for other in source_records
+        ):
+            possible_unreferenced_modules.append(path)
 
     duplicate_groups = sorted(
         (sorted(paths) for paths in hashes.values() if len(paths) > 1),
@@ -229,6 +275,7 @@ def analyze_scripts(records):
         "truncated_finding_count": sum(report["findings_truncated"] for report in reports),
         "skipped_scripts": skipped,
         "duplicate_script_groups": duplicate_groups,
+        "possible_unreferenced_modules": sorted(possible_unreferenced_modules),
         "finding_counts": {
             "warning": counts.get("warning", 0),
             "info": counts.get("info", 0),

@@ -58,9 +58,8 @@ def _reject_duplicate_keys(pairs):
     return result
 
 
-def _parse_heartbeat(body):
+def _parse_heartbeat(data):
     """Validate all incoming fields before any shared state is changed."""
-    data = json.loads(body, object_pairs_hook=_reject_duplicate_keys)
     if not isinstance(data, dict):
         raise ValueError("A JSON object is required.")
 
@@ -197,6 +196,26 @@ class Handler(BaseHTTPRequestHandler):
             pass
         self.close_connection = True
 
+    def _validate_local_request(self):
+        port = self.server.server_address[1]
+        allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1 or hosts[0].strip().lower() not in allowed_hosts:
+            self._send(403, {"error": "invalid_host"})
+            return False
+
+        origins = self.headers.get_all("Origin", [])
+        if len(origins) > 1 or (
+            origins
+            and origins[0].strip().lower() not in {
+                f"http://127.0.0.1:{port}",
+                f"http://localhost:{port}",
+            }
+        ):
+            self._send(403, {"error": "invalid_origin"})
+            return False
+        return True
+
     def _read_json_body(self, max_bytes):
         content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
         if content_type != "application/json":
@@ -226,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def do_GET(self):
+        if not self._validate_local_request():
+            return
         if self.path == "/health":
             expire_active_scan()
             state = _state_snapshot()
@@ -265,7 +286,7 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_heartbeat(self):
         try:
             data = self._read_json_body(MAX_BODY_BYTES)
-            payload = _parse_heartbeat(json.dumps(data).encode("utf-8"))
+            payload = _parse_heartbeat(data)
         except RequestError as exc:
             self._send(exc.status, {"error": exc.error})
             return
@@ -302,26 +323,30 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         now = time.monotonic()
+        scan_in_progress = False
         with SCAN_LOCK:
             if ACTIVE_SCAN is not None and (
                 now - ACTIVE_SCAN["created_monotonic"] <= SCAN_SESSION_TIMEOUT_SECONDS
             ):
-                self._send(409, {"error": "scan_already_in_progress"})
-                return
+                scan_in_progress = True
+            else:
+                scan_id = uuid.uuid4().hex
+                token = secrets.token_urlsafe(32)
+                ACTIVE_SCAN = {
+                    "scan_id": scan_id,
+                    "token": token,
+                    "created_monotonic": now,
+                    "next_sequence": 0,
+                    "items": [],
+                    "source_bytes": 0,
+                    "instance_count": 0,
+                    "script_count": 0,
+                    "metadata": metadata,
+                }
 
-            scan_id = uuid.uuid4().hex
-            token = secrets.token_urlsafe(32)
-            ACTIVE_SCAN = {
-                "scan_id": scan_id,
-                "token": token,
-                "created_monotonic": now,
-                "next_sequence": 0,
-                "items": [],
-                "source_bytes": 0,
-                "instance_count": 0,
-                "script_count": 0,
-                "metadata": metadata,
-            }
+        if scan_in_progress:
+            self._send(409, {"error": "scan_already_in_progress"})
+            return
 
         self._send(201, {
             "ok": True,
@@ -343,6 +368,8 @@ class Handler(BaseHTTPRequestHandler):
         scan_id = data.get("scan_id")
         token = data.get("token")
         if not isinstance(scan_id, str) or not isinstance(token, str):
+            return None, (400, "invalid_scan_auth")
+        if not scan_id.isascii() or not token.isascii():
             return None, (400, "invalid_scan_auth")
 
         with SCAN_LOCK:
@@ -385,35 +412,37 @@ class Handler(BaseHTTPRequestHandler):
             self._send(error[0], {"error": error[1]})
             return
 
+        rejection = None
         with SCAN_LOCK:
             if ACTIVE_SCAN is not active:
-                self._send(409, {"error": "scan_session_changed"})
-                return
-            if sequence != active["next_sequence"]:
-                self._send(409, {"error": "unexpected_chunk_sequence",
-                                 "expected_sequence": active["next_sequence"]})
-                return
-            if len(active["items"]) + len(cleaned) > MAX_SCAN_TOTAL_ITEMS:
-                self._send(413, {"error": "scan_item_limit_exceeded"})
-                return
-            new_instances = sum(item["kind"] == "instance" for item in cleaned)
-            new_scripts = sum(item["kind"] == "script" for item in cleaned)
-            if active["instance_count"] + new_instances > MAX_SCAN_INSTANCE_ITEMS:
-                self._send(413, {"error": "instance_limit_exceeded"})
-                return
-            if active["script_count"] + new_scripts > MAX_SCAN_SCRIPT_ITEMS:
-                self._send(413, {"error": "script_limit_exceeded"})
-                return
-            if active["source_bytes"] + added_source_bytes > MAX_SCAN_TOTAL_SOURCE_BYTES:
-                self._send(413, {"error": "source_data_limit_exceeded"})
-                return
+                rejection = (409, {"error": "scan_session_changed"})
+            elif sequence != active["next_sequence"]:
+                rejection = (409, {
+                    "error": "unexpected_chunk_sequence",
+                    "expected_sequence": active["next_sequence"],
+                })
+            elif len(active["items"]) + len(cleaned) > MAX_SCAN_TOTAL_ITEMS:
+                rejection = (413, {"error": "scan_item_limit_exceeded"})
+            else:
+                new_instances = sum(item["kind"] == "instance" for item in cleaned)
+                new_scripts = sum(item["kind"] == "script" for item in cleaned)
+                if active["instance_count"] + new_instances > MAX_SCAN_INSTANCE_ITEMS:
+                    rejection = (413, {"error": "instance_limit_exceeded"})
+                elif active["script_count"] + new_scripts > MAX_SCAN_SCRIPT_ITEMS:
+                    rejection = (413, {"error": "script_limit_exceeded"})
+                elif active["source_bytes"] + added_source_bytes > MAX_SCAN_TOTAL_SOURCE_BYTES:
+                    rejection = (413, {"error": "source_data_limit_exceeded"})
+                else:
+                    active["items"].extend(cleaned)
+                    active["source_bytes"] += added_source_bytes
+                    active["instance_count"] += new_instances
+                    active["script_count"] += new_scripts
+                    active["next_sequence"] += 1
+                    next_sequence = active["next_sequence"]
 
-            active["items"].extend(cleaned)
-            active["source_bytes"] += added_source_bytes
-            active["instance_count"] += new_instances
-            active["script_count"] += new_scripts
-            active["next_sequence"] += 1
-            next_sequence = active["next_sequence"]
+        if rejection:
+            self._send(*rejection)
+            return
 
         self._send(200, {"ok": True, "accepted_items": len(cleaned),
                          "next_sequence": next_sequence})
@@ -432,10 +461,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         with SCAN_LOCK:
-            if ACTIVE_SCAN is not active:
-                self._send(409, {"error": "scan_session_changed"})
-                return
-            ACTIVE_SCAN = None
+            session_changed = ACTIVE_SCAN is not active
+            if not session_changed:
+                ACTIVE_SCAN = None
+        if session_changed:
+            self._send(409, {"error": "scan_session_changed"})
+            return
         self._send(200, {"ok": True, "cancelled": True})
 
     def _handle_scan_complete(self):
@@ -452,15 +483,17 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         with SCAN_LOCK:
-            if ACTIVE_SCAN is not active:
-                self._send(409, {"error": "scan_session_changed"})
-                return
-            items = active["items"]
-            metadata = active["metadata"]
-            scan_id = active["scan_id"]
-            instance_count = active["instance_count"]
-            script_count = active["script_count"]
-            ACTIVE_SCAN = None
+            session_changed = ACTIVE_SCAN is not active
+            if not session_changed:
+                items = active["items"]
+                metadata = active["metadata"]
+                scan_id = active["scan_id"]
+                instance_count = active["instance_count"]
+                script_count = active["script_count"]
+                ACTIVE_SCAN = None
+        if session_changed:
+            self._send(409, {"error": "scan_session_changed"})
+            return
 
         inventory = [
             {key: item[key] for key in ("path", "name", "class_name", "depth")}
@@ -478,6 +511,9 @@ class Handler(BaseHTTPRequestHandler):
             "info_count": analysis["finding_counts"]["info"],
             "omitted_finding_count": analysis["truncated_finding_count"],
             "duplicate_script_group_count": len(analysis["duplicate_script_groups"]),
+            "possible_unreferenced_module_count": len(
+                analysis["possible_unreferenced_modules"]
+            ),
         }
         completed_at = datetime.now(timezone.utc).isoformat()
         snapshot = {
@@ -490,6 +526,11 @@ class Handler(BaseHTTPRequestHandler):
             "scripts": analysis["scripts"],
             "skipped_scripts": analysis["skipped_scripts"],
             "duplicate_script_groups": analysis["duplicate_script_groups"],
+            "possible_unreferenced_modules": analysis["possible_unreferenced_modules"],
+            "module_reference_note": (
+                "These ModuleScripts have no textual name reference in other readable "
+                "scripts. Dynamic or indirect use may not be detected; review before removal."
+            ),
             "finding_counts": analysis["finding_counts"],
             "source_retained": False,
         }
@@ -507,6 +548,8 @@ class Handler(BaseHTTPRequestHandler):
                          "completed_at": completed_at, "source_retained": False})
 
     def do_POST(self):
+        if not self._validate_local_request():
+            return
         if self.path == "/heartbeat":
             self._handle_heartbeat()
         elif self.path == "/studio/scan/start":
