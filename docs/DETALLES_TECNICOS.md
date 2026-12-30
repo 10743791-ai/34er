@@ -37,7 +37,7 @@ py -3 bloxbot_scan.py "C:\Users\YOUR_USER\Documents\MyRobloxProject"
 
 Cambia la ruta por la carpeta real de tu proyecto. Este escaneo:
 
-- Lista archivos `.lua` y `.luau`.
+- Revisa archivos Luau (`.lua`, `.luau`), Python (`.py`), JavaScript (`.js`, `.jsx`, `.mjs`, `.cjs`) y TypeScript (`.ts`, `.tsx`).
 - Encuentra duplicados exactos.
 - Marca archivos muy grandes o que no se pueden leer.
 - No edita, mueve ni borra archivos.
@@ -96,16 +96,16 @@ En Studio:
 
 En una carpeta local:
 
-- Máximo 5.000 scripts.
+- Máximo 5.000 archivos de código compatibles.
 - Máximo 50 MB de texto en total.
 - Máximo 1 MB por archivo.
 - Si se alcanza un límite, la ventana o la consola te avisan.
 
 ### Avisos, no pruebas
 
-BloxBot busca pistas; no da un veredicto final ni es un compilador de Luau. Puede señalar usos de `loadstring`, llamadas antiguas de planificación, comentarios TODO y loops que quizá no cedan. También muestra `ModuleScript` sin una referencia textual detectada en otros scripts disponibles; el uso dinámico o indirecto puede no detectarse, así que no borres un módulo basándote solo en esa pista.
+BloxBot busca pistas; no da un veredicto final ni es un compilador. En Luau puede señalar `require` por ID, peticiones HTTP, `InsertService:LoadAsset`, `loadstring`, texto codificado, llamadas antiguas de planificación, comentarios TODO y loops que quizá no cedan. En Python revisa `eval`/`exec`, solicitudes HTTP y procesos externos. En JavaScript y TypeScript revisa `eval`/`new Function`, solicitudes HTTP y procesos externos. El escaneo local también encuentra duplicados exactos. Estas comprobaciones son heurísticas; no validan toda la sintaxis de cada lenguaje.
 
-El análisis intenta ignorar comentarios y textos entre comillas al revisar patrones de código; los TODO se buscan en comentarios. Aun así, una sintaxis inusual puede confundirlo. Revisa cada aviso manualmente.
+El análisis intenta ignorar comentarios y textos entre comillas al revisar patrones de código; los TODO se buscan en comentarios. En Python, JavaScript y TypeScript las comprobaciones son básicas y pueden pasar por alto código dinámico escrito de formas no contempladas. Una sintaxis inusual puede confundirlo. Revisa cada aviso manualmente.
 
 ## Qué todavía no hace
 
