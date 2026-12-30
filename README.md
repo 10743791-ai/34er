@@ -16,7 +16,10 @@ El escaneo de carpetas local puede revisar:
 
 En todos los lenguajes también busca archivos duplicados y notas TODO en comentarios. Estos análisis son comprobaciones estáticas sencillas, no un análisis completo de cada lenguaje ni una prueba de que un archivo sea malicioso. Los avisos son pistas para revisar a mano.
 
-**Importante:** el análisis del proyecto local admite los cinco grupos anteriores. El escaneo conectado directamente a Roblox Studio sigue revisando scripts Luau del juego.
+**Importante:** el análisis del proyecto local admite estos cuatro lenguajes. El escaneo conectado directamente a Roblox Studio sigue revisando scripts Luau del juego.
+
+El indicador **Languages** de GitHub se calcula automáticamente según los archivos del repositorio; tras subir estos archivos a `main`, GitHub actualizará sus estadísticas de lenguaje.
+
 ## Qué revisa
 
 - Scripts duplicados.
