@@ -100,24 +100,35 @@ def prepare_sarif_export(report):
                     "Review this finding manually; it is a heuristic, not proof of a defect.",
                 ),
             )
+            title = finding.get("titulo") if isinstance(finding.get("titulo"), str) else details[0]
+            explanation = finding.get("explicacion") if isinstance(finding.get("explicacion"), str) else details[1]
+            review = finding.get("que_revisar") if isinstance(finding.get("que_revisar"), str) else details[2]
+            risk_level = finding.get("nivel")
+            sarif_level = {"alto": "error", "medio": "warning", "bajo": "note"}.get(
+                risk_level, "warning" if finding.get("severity") == "warning" else "note"
+            )
             if rule_id not in rules:
                 rules[rule_id] = {
                     "id": rule_id,
-                    "name": details[0],
-                    "shortDescription": {"text": details[1]},
-                    "fullDescription": {"text": details[2]},
-                    "defaultConfiguration": {
-                        "level": "warning" if finding.get("severity") == "warning" else "note"
-                    },
-                    "properties": {"bloxbotHeuristic": True},
+                    "name": title,
+                    "shortDescription": {"text": explanation},
+                    "fullDescription": {"text": review},
+                    "defaultConfiguration": {"level": sarif_level},
+                    "properties": {
+                    "bloxbotHeuristic": True,
+                    **({"nivel": risk_level} if isinstance(risk_level, str) else {}),
+                    **({"titulo": title} if isinstance(title, str) else {}),
+                    **({"explicacion": explanation} if isinstance(explanation, str) else {}),
+                    **({"que_revisar": review} if isinstance(review, str) else {}),
+                },
                 }
 
             severity = finding.get("severity")
-            level = {
-                "error": "error",
-                "warning": "warning",
-                "info": "note",
-            }.get(severity, "note")
+            level = {"alto": "error", "medio": "warning", "bajo": "note"}.get(
+                risk_level, {
+                    "error": "error", "warning": "warning", "info": "note",
+                }.get(severity, "note")
+            )
             message = finding.get("message")
             if not isinstance(message, str) or not message.strip():
                 message = details[2]
@@ -142,6 +153,12 @@ def prepare_sarif_export(report):
             if isinstance(class_name, str) and class_name:
                 result["properties"]["scriptClass"] = class_name
             results.append(result)
+
+    results.sort(key=lambda item: (
+        {"error": 0, "warning": 1, "note": 2}.get(item.get("level"), 3),
+        item["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        item["locations"][0]["physicalLocation"]["region"]["startLine"],
+    ))
 
     return {
         "$schema": SARIF_SCHEMA,
