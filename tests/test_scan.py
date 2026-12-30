@@ -129,6 +129,10 @@ class BloxBotScannerTests(unittest.TestCase):
         self.assertEqual(encoded[0]["nivel"], "medio")
         self.assertEqual(encoded[0]["line"], 4)
         self.assertEqual(result["duplicate_groups"], [["Monedas.lua", "Monedas2.lua"]])
+        self.assertEqual(
+            result["language_counts"],
+            {"JavaScript": 1, "Luau": 5, "Python": 1, "TypeScript": 1},
+        )
         self.assertIn("dynamic-code", {item["code"] for item in reports["Puerta.lua"]["findings"]})
         self.assertIn("todo-marker", {item["code"] for item in reports["Notas.lua"]["findings"]})
         self.assertTrue(result["read_only"])
