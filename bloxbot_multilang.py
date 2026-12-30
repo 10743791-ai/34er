@@ -90,6 +90,8 @@ def _mask_python(source):
                     break
                 if source[index] == "\\":
                     index += 2
+                elif len(delimiter) == 1 and source[index] in "\r\n":
+                    break
                 else:
                     index += 1
             _blank(code, source, start, min(index, length))
@@ -118,6 +120,10 @@ def _mask_javascript(source):
                     continue
                 if source[index] == quote:
                     index += 1
+                    break
+                # Only template literals span lines. A stray quote (for example
+                # inside a regex) must not hide the rest of the file.
+                if quote != chr(96) and source[index] in "\r\n":
                     break
                 index += 1
             _blank(code, source, start, min(index, length))

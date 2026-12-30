@@ -143,12 +143,17 @@ def _store_backup(root, relative, content):
 
 
 def make_diff(relative_path, original, proposed):
-    return "".join(difflib.unified_diff(
+    lines = difflib.unified_diff(
         original.splitlines(keepends=True),
         proposed.splitlines(keepends=True),
         fromfile=f"a/{relative_path}",
         tofile=f"b/{relative_path}",
-    ))
+    )
+    # A last line without a newline would otherwise be glued to the next one.
+    return "".join(
+        line if line.endswith(("\n", "\r")) else line + "\n\\ No newline at end of file\n"
+        for line in lines
+    )
 
 
 def preview_new_script(root, relative_path, proposed_text):

@@ -27,6 +27,7 @@ from bloxbot_changes import (
     restore_backup,
 )
 from bloxbot_report import prepare_report_export
+from bloxbot_ai import DEFAULT_MODEL, explain_warnings, suggest_fix
 from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
 
 
@@ -56,6 +57,11 @@ class BloxBotWindow:
         self.script_template = tk.StringVar(value="Server Script")
         self.reviewed_new_path = None
         self.reviewed_new_sha256 = None
+        # Deliberately not saved: the AI starts off every time BloxBot opens.
+        self.ai_enabled = tk.BooleanVar(value=False)
+        self.ai_model = tk.StringVar(value=DEFAULT_MODEL)
+        self._ai_results = queue.Queue()
+        self._ai_running = False
         self.connection = tk.StringVar(value="Studio: comprobando conexión local…")
         self._connection_results = queue.Queue()
         self._studio_scan_results = queue.Queue()
@@ -75,9 +81,35 @@ class BloxBotWindow:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self._schedule_connection_check(500)
 
+    def _scrollable_body(self):
+        """A page that scrolls, so the diff and Apply buttons stay reachable on small screens."""
+        canvas = tk.Canvas(self.root, highlightthickness=0)
+        scrollbar = ttk.Scrollbar(self.root, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        body = ttk.Frame(canvas, padding=14)
+        item = canvas.create_window(0, 0, window=body, anchor="nw")
+
+        def fit(_event=None):
+            height = max(body.winfo_reqheight(), canvas.winfo_height())
+            canvas.itemconfigure(item, width=canvas.winfo_width(), height=height)
+            canvas.configure(scrollregion=(0, 0, canvas.winfo_width(), height))
+
+        def wheel(event):
+            # Text boxes keep their own wheel scrolling.
+            if not isinstance(event.widget, tk.Text):
+                up = event.num == 4 or event.delta > 0
+                canvas.yview_scroll(-3 if up else 3, "units")
+
+        canvas.bind("<Configure>", fit)
+        body.bind("<Configure>", fit)
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.root.bind_all(sequence, wheel)
+        return body
+
     def _build(self):
-        outer = ttk.Frame(self.root, padding=14)
-        outer.pack(fill="both", expand=True)
+        outer = self._scrollable_body()
         ttk.Label(outer, text="BloxBot", font=("Segoe UI", 20, "bold")).pack(anchor="w")
         ttk.Label(outer, text="Project inspection • Reviewed changes • Backups before writing",
                   foreground="#555555").pack(anchor="w", pady=(0, 14))
@@ -90,7 +122,6 @@ class BloxBotWindow:
         self.project_scan_button.pack(side="left", padx=(8, 0))
         connection_row = ttk.Frame(outer)
         connection_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
         self.sarif_export_button = ttk.Button(
             connection_row, text="Export SARIF", command=self.export_studio_sarif
         )
@@ -101,6 +132,8 @@ class BloxBotWindow:
         self.export_button.pack(side="right", padx=(6, 0))
         ttk.Button(connection_row, text="Load Studio scan", command=self.load_studio_scan).pack(side="right", padx=(6, 0))
         ttk.Button(connection_row, text="Refresh connection", command=self.refresh_connection).pack(side="right")
+        # Packed last so a long status is shortened instead of squeezing the buttons.
+        ttk.Label(connection_row, textvariable=self.connection).pack(side="left", fill="x", expand=True)
         project_export_row = ttk.Frame(outer)
         project_export_row.pack(fill="x", pady=(0, 4))
         ttk.Label(project_export_row, text="Latest local project scan:").pack(side="left")
@@ -150,6 +183,21 @@ class BloxBotWindow:
         ttk.Label(outer, text="3. Proposed content (no file changes until approval)").pack(anchor="w")
         self.proposal = tk.Text(outer, wrap="none", height=9, font=("Consolas", 9), padx=8, pady=8)
         self.proposal.pack(fill="both", expand=True, pady=4)
+
+        ai_row = ttk.Frame(outer)
+        ai_row.pack(fill="x")
+        ttk.Checkbutton(ai_row, text="IA local (Ollama)", variable=self.ai_enabled,
+                        command=self.toggle_ai).pack(side="left")
+        ttk.Label(ai_row, text="Modelo:").pack(side="left", padx=(8, 4))
+        ttk.Entry(ai_row, textvariable=self.ai_model, width=22).pack(side="left")
+        self.ai_explain_button = ttk.Button(
+            ai_row, text="Explicar avisos", state="disabled",
+            command=lambda: self.ask_ai("explain"))
+        self.ai_explain_button.pack(side="left", padx=(8, 0))
+        self.ai_fix_button = ttk.Button(
+            ai_row, text="Sugerir arreglo", state="disabled",
+            command=lambda: self.ask_ai("fix"))
+        self.ai_fix_button.pack(side="left", padx=(6, 0))
 
         action_row = ttk.Frame(outer)
         action_row.pack(fill="x", pady=4)
@@ -973,6 +1021,88 @@ class BloxBotWindow:
             self.reviewed_proposal_sha256 = None
             self.reviewed_script_path = None
             messagebox.showerror("Change not applied", str(exc))
+
+    def toggle_ai(self):
+        state = "normal" if self.ai_enabled.get() and not self._ai_running else "disabled"
+        self.ai_explain_button.configure(state=state)
+        self.ai_fix_button.configure(state=state)
+
+    def _ai_context(self):
+        """What an AI answer belongs to; if it changes, the answer is stale."""
+        return (self.folder.get(), self.selected_script.get(), self.proposal.get("1.0", "end-1c"))
+
+    def ask_ai(self, kind):
+        """Ask the local model about the selected file. Never writes to disk."""
+        if self._closing or self._ai_running or not self.ai_enabled.get():
+            return
+        try:
+            relative = self.selected_script.get()
+            if not relative:
+                raise ValueError("Elige un script de la lista.")
+            target, _ = _safe_target(self._root(), relative)
+            source = _read_script_bytes_limited(target).decode("utf-8")
+            context = self._ai_context()
+            unsaved = context[2].replace("\r\n", "\n") not in ("", source.replace("\r\n", "\n"))
+            if kind == "fix" and unsaved and not messagebox.askyesno(
+                "Reemplazar propuesta",
+                "El cuadro de propuesta tiene texto distinto al archivo. "
+                "La sugerencia de la IA lo reemplazará. ¿Continuar?",
+            ):
+                return
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("IA local", str(exc))
+            return
+
+        self._ai_running = True
+        self.toggle_ai()
+        self.status.set("Consultando la IA local… puede tardar unos minutos.")
+        threading.Thread(
+            target=self._run_ai,
+            args=(kind, self.ai_model.get(), source, context),
+            daemon=True,
+        ).start()
+        self.root.after(100, self._poll_ai)
+
+    def _run_ai(self, kind, model, source, context):
+        try:
+            ask = suggest_fix if kind == "fix" else explain_warnings
+            self._ai_results.put((kind, context, ask(model, source), None))
+        except ValueError as exc:
+            self._ai_results.put((kind, context, None, str(exc)))
+        except Exception as exc:
+            self._ai_results.put((kind, context, None, f"Error inesperado de la IA: {exc}"))
+
+    def _poll_ai(self):
+        if self._closing:
+            return
+        try:
+            kind, context, text, error = self._ai_results.get_nowait()
+        except queue.Empty:
+            self.root.after(100, self._poll_ai)
+            return
+
+        self._ai_running = False
+        self.toggle_ai()
+        if not self.ai_enabled.get():
+            self.status.set("IA desactivada. La respuesta se descartó.")
+        elif error:
+            self.status.set("La IA local no respondió. Nada cambió.")
+            messagebox.showerror("IA local", error)
+        elif context != self._ai_context():
+            self.status.set("Cambiaste el script o la propuesta. La respuesta de la IA se descartó.")
+        elif kind == "explain":
+            self._write(self.output, "EXPLICACIÓN DE LA IA (puede equivocarse)\n\n" + text)
+            self.status.set("Explicación lista. No se cambió ningún archivo.")
+        else:
+            self.reviewed_sha256 = None
+            self.reviewed_proposal_sha256 = None
+            self.reviewed_script_path = None
+            self.reviewed_new_path = None
+            self.reviewed_new_sha256 = None
+            self.proposal.delete("1.0", "end")
+            self.proposal.insert("1.0", text)
+            self._write(self.diff_output, "Pulsa Preview diff para revisar la sugerencia de la IA.")
+            self.status.set("Sugerencia de la IA (puede equivocarse). Revisa con Preview diff; nada se guardó.")
 
     def insert_template(self):
         templates = {
