@@ -237,8 +237,8 @@ def analyze_source(path, class_name, source):
         add_finding({"code": "encoded-string", "severity": "info", "line": string_line,
                      "message": f"Contains a quoted string with {escape_count} encoded escapes."})
 
-    has_loadstring = bool(re.search(r"loadstrings*(", code_only, re.I))
-    has_http = bool(re.search(r"(?:HttpGet|HttpPost|RequestAsync)s*(", code_only, re.I))
+    has_loadstring = bool(re.search(r"\bloadstring\s*\(", code_only, re.I))
+    has_http = bool(re.search(r"\b(?:HttpGet|HttpPost|RequestAsync)\s*\(", code_only, re.I))
     if has_loadstring and has_http:
         for finding in findings:
             if finding["code"] in {"dynamic-code", "network-request"}:
