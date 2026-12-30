@@ -194,7 +194,7 @@ class BloxBotAnalysisTests(unittest.TestCase):
     def test_encoded_string_rules_require_eight_or_more_values_or_escapes(self):
         long_char = analyze_source("A", "Script", "local x = string.char(1,2,3,4,5,6,7,8)\\n")
         short_char = analyze_source("A", "Script", "local x = string.char(65,66)\\n")
-        escaped = analyze_source("A", "Script", r'local x = "\\065\\066\\067\\068\\069\\070\\071\\072"' + "\\n")
+        escaped = analyze_source("A", "Script", r'local x = "\065\066\067\068\069\070\071\072"' + "\\n")
         self.assertIn("encoded-string", {f["code"] for f in long_char["findings"]})
         self.assertNotIn("encoded-string", {f["code"] for f in short_char["findings"]})
         self.assertIn("encoded-string", {f["code"] for f in escaped["findings"]})
