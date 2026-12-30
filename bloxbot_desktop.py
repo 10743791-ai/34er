@@ -213,6 +213,8 @@ class BloxBotWindow:
                 result = "Studio: NOT CONNECTED | Start app.py, then click BloxBot in Studio."
         except (OSError, ValueError, TypeError):
             result = "BloxBot service: OFFLINE | Start app.py in the repository folder."
+        except Exception:
+            result = "BloxBot service: OFFLINE | Start app.py in the repository folder."
 
         self._connection_results.put(result)
 
@@ -296,6 +298,8 @@ class BloxBotWindow:
             self._export_results.put(("error", message))
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             self._export_results.put(("error", f"Export failed: {exc}"))
+        except Exception as exc:
+            self._export_results.put(("error", f"Export failed: {exc}"))
         finally:
             if temporary_path:
                 try:
@@ -369,6 +373,8 @@ class BloxBotWindow:
                 message = f"Could not export Studio findings (HTTP {exc.code})."
             self._sarif_export_results.put(("error", message))
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            self._sarif_export_results.put(("error", f"SARIF export failed: {exc}"))
+        except Exception as exc:
             self._sarif_export_results.put(("error", f"SARIF export failed: {exc}"))
         finally:
             if temporary_path:
@@ -546,6 +552,8 @@ class BloxBotWindow:
                 message = f"Could not load Studio scan (HTTP {exc.code})."
             self._studio_scan_results.put(("error", message))
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            self._studio_scan_results.put(("error", f"Could not load Studio scan: {exc}"))
+        except Exception as exc:
             self._studio_scan_results.put(("error", f"Could not load Studio scan: {exc}"))
 
     def _poll_studio_scan(self):
@@ -769,6 +777,8 @@ class BloxBotWindow:
             temporary_path = None
             self._project_sarif_export_results.put(("success", str(target)))
         except (OSError, ValueError, TypeError) as exc:
+            self._project_sarif_export_results.put(("error", f"Project SARIF export failed: {exc}"))
+        except Exception as exc:
             self._project_sarif_export_results.put(("error", f"Project SARIF export failed: {exc}"))
         finally:
             if temporary_path:
