@@ -158,6 +158,9 @@ def prepare_sarif_export(report):
             }
             if isinstance(class_name, str) and class_name:
                 result["properties"]["scriptClass"] = class_name
+            language = script.get("language")
+            if isinstance(language, str) and language:
+                result["properties"]["language"] = language
             results.append(result)
 
     results.sort(key=lambda item: (
@@ -220,6 +223,7 @@ def prepare_project_sarif_export(project_scan):
         scripts.append({
             "path": normalized,
             "class_name": item.get("class_name", "Script file"),
+            "language": item.get("language"),
             "findings": findings,
         })
 
