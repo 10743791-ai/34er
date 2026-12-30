@@ -118,5 +118,18 @@ class BloxBotScannerTests(unittest.TestCase):
             self.assertEqual(result["skipped_large_files"], ["too_big.lua"])
 
 
+
+    def test_repository_example_triggers_only_expected_safe_encoded_string_hint(self):
+        example_folder = Path(__file__).resolve().parents[1] / "ejemplo-para-probar"
+        result = scan_project(example_folder)
+        reports = {item["path"]: item for item in result["analysis"]}
+        suspicious = reports["Sospechoso.lua"]["findings"]
+        encoded = [item for item in suspicious if item["code"] == "encoded-string"]
+        self.assertEqual(len(encoded), 1)
+        self.assertEqual(encoded[0]["nivel"], "medio")
+        self.assertEqual(encoded[0]["line"], 4)
+        self.assertEqual(result["duplicate_groups"], [["Monedas.lua", "Monedas2.lua"]])
+        self.assertTrue(result["read_only"])
+
 if __name__ == "__main__":
     unittest.main()
