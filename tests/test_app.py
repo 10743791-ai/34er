@@ -1,3 +1,4 @@
+import http.client
 import json
 import threading
 import unittest
@@ -243,6 +244,77 @@ class BloxBotHTTPTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as error:
             urlopen(self.base + "/missing", timeout=2)
         self.assertEqual(error.exception.code, 404)
+
+    def request_with_headers(self, method, path, headers, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        try:
+            connection.request(method, path, body=body, headers=headers)
+            response = connection.getresponse()
+            return response.status, response.read()
+        finally:
+            connection.close()
+
+    def test_rejects_foreign_host_header(self):
+        status, body = self.request_with_headers(
+            "GET", "/health", {"Host": "attacker.example.com"}
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"], "forbidden_host")
+
+    def test_rejects_missing_host_header(self):
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        try:
+            connection.putrequest("GET", "/health", skip_host=True)
+            connection.endheaders()
+            response = connection.getresponse()
+            self.assertEqual(response.status, 403)
+        finally:
+            connection.close()
+
+    def test_rejects_foreign_origin_on_post(self):
+        status, body = self.request_with_headers(
+            "POST", "/heartbeat",
+            {
+                "Host": f"127.0.0.1:{self.server.server_port}",
+                "Content-Type": "application/json",
+                "Origin": "https://attacker.example.com",
+            },
+            body=b"{}",
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body)["error"], "forbidden_host")
+
+    def test_accepts_localhost_host_and_origin(self):
+        for host in (f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"):
+            with self.subTest(host=host):
+                status, _ = self.request_with_headers(
+                    "POST", "/heartbeat",
+                    {
+                        "Host": host,
+                        "Content-Type": "application/json",
+                        "Origin": f"http://{host}",
+                    },
+                    body=b"{}",
+                )
+                self.assertEqual(status, 200)
+
+    def test_scan_rejects_non_ascii_auth_fields(self):
+        started = self.start_scan()
+        item = {"kind": "instance", "path": "Workspace", "name": "Workspace",
+                "class_name": "Workspace", "depth": 1}
+        for field, value in (("token", "tókén"), ("scan_id", "scan_á")):
+            with self.subTest(field=field):
+                payload = {
+                    "scan_id": started["scan_id"],
+                    "token": started["token"],
+                    "sequence": 0,
+                    "items": [item],
+                }
+                payload[field] = value
+                with self.assertRaises(HTTPError) as error:
+                    self.post_path("/studio/scan/chunk", payload)
+                self.assertEqual(error.exception.code, 400)
+                self.assertEqual(json.loads(error.exception.read())["error"], "invalid_scan_auth")
 
 
 if __name__ == "__main__":

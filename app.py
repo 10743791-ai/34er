@@ -6,12 +6,14 @@ import json
 import secrets
 import time
 import uuid
+from urllib.parse import urlsplit
 
 from bloxbot_analysis import analyze_scripts
 from bloxbot_scan_diff import build_script_index, compare_script_indexes
 
 HOST = "127.0.0.1"
 PORT = 8765
+ALLOWED_HOSTNAMES = {"127.0.0.1", "localhost"}
 HEARTBEAT_TIMEOUT_SECONDS = 25
 MAX_BODY_BYTES = 4096
 MAX_TEXT_LENGTH = 80
@@ -182,6 +184,22 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "BloxBot"
     sys_version = ""
 
+    def _request_is_local(self):
+        """Reject foreign Host/Origin values so DNS-rebound websites cannot reach the API."""
+        host = self.headers.get("Host", "").strip().lower()
+        if host.startswith("["):
+            host = host[1:].split("]", 1)[0]
+        else:
+            host = host.rsplit(":", 1)[0]
+        if host not in ALLOWED_HOSTNAMES:
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None:
+            parsed = urlsplit(origin)
+            if parsed.scheme not in ("http", "https") or parsed.hostname not in ALLOWED_HOSTNAMES:
+                return False
+        return True
+
     def _send(self, status, payload):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
@@ -226,6 +244,9 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def do_GET(self):
+        if not self._request_is_local():
+            self._send(403, {"error": "forbidden_host"})
+            return
         if self.path == "/health":
             expire_active_scan()
             state = _state_snapshot()
@@ -342,7 +363,12 @@ class Handler(BaseHTTPRequestHandler):
         global ACTIVE_SCAN
         scan_id = data.get("scan_id")
         token = data.get("token")
-        if not isinstance(scan_id, str) or not isinstance(token, str):
+        if (
+            not isinstance(scan_id, str)
+            or not isinstance(token, str)
+            or not scan_id.isascii()
+            or not token.isascii()
+        ):
             return None, (400, "invalid_scan_auth")
 
         with SCAN_LOCK:
@@ -507,6 +533,9 @@ class Handler(BaseHTTPRequestHandler):
                          "completed_at": completed_at, "source_retained": False})
 
     def do_POST(self):
+        if not self._request_is_local():
+            self._send(403, {"error": "forbidden_host"})
+            return
         if self.path == "/heartbeat":
             self._handle_heartbeat()
         elif self.path == "/studio/scan/start":
@@ -521,6 +550,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"error": "not_found"})
 
     def do_OPTIONS(self):
+        if not self._request_is_local():
+            self._send(403, {"error": "forbidden_host"})
+            return
         self._send(405, {"error": "method_not_allowed"})
 
     def log_message(self, *_args):

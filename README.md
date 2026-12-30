@@ -97,7 +97,7 @@ py -m unittest discover -s tests -v
 
 ## Safety and honest status
 
-- The local service is not exposed to the public internet.
+- The local service is not exposed to the public internet. It also rejects any request whose `Host` or `Origin` header does not refer to `127.0.0.1` or `localhost`, so a website cannot reach it through DNS rebinding while it runs.
 - The Studio plugin sends a heartbeat and basic experience identifiers. When you explicitly click **Scan Explorer + scripts**, it reads Explorer names/paths/classes and script source through `ScriptEditorService:GetEditorSource()` and sends those details only to the local companion at `127.0.0.1`. It does not read player data or modify anything in Studio.
 - Scan limits: 1,500 Explorer instances, 500 scripts, 20 KB per script, and 2 MB of script source per scan. Scripts that are too large or unavailable are listed as skipped.
 - The companion analyses script text in memory, discards raw source after analysis, and retains only the latest report in memory. Closing `app.py` clears that report.
