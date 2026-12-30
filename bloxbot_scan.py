@@ -201,7 +201,7 @@ def main():
         print(f"Skipped files over 1 MB: {len(result['skipped_large_files'])}")
     if result["unreadable_files"]:
         print(f"Unreadable files: {len(result['unreadable_files'])}")
-    print("Analysis is heuristic only; no Luau code was executed and no project files were changed.")
+    print("Analysis is heuristic only; no source code was executed and no project files were changed.")
 
 
 if __name__ == "__main__":
