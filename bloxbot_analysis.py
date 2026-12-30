@@ -219,10 +219,6 @@ def analyze_source(path, class_name, source):
                 add_finding({"code": "require-asset", "severity": "warning",
                              "line": line_number, "message": "Uses require() with a numeric Roblox asset ID."})
 
-        if re.search(r"\b(?:HttpGet|HttpPost|RequestAsync)\s*\(", code_line, re.I):
-            add_finding({"code": "network-request", "severity": "info",
-                         "line": line_number, "message": "Uses an HTTP request method; review the remote destination."})
-
         if re.search(r"\bInsertService\s*[:.]\s*LoadAsset\s*\(", code_line, re.I):
             add_finding({"code": "insertservice-loadasset", "severity": "info",
                          "line": line_number, "message": "Uses InsertService:LoadAsset() to load a Roblox asset."})
@@ -236,6 +232,11 @@ def analyze_source(path, class_name, source):
     for string_line, escape_count in _encoded_string_lines(source, comments_only):
         add_finding({"code": "encoded-string", "severity": "info", "line": string_line,
                      "message": f"Contains a quoted string with {escape_count} encoded escapes."})
+
+    for http_match in re.finditer(r"\b(?:HttpGet|HttpPost|RequestAsync)\s*\(", code_only, re.I):
+        http_line = code_only.count("\n", 0, http_match.start()) + 1
+        add_finding({"code": "network-request", "severity": "info", "line": http_line,
+                     "message": "Uses an HTTP request method; review the remote destination."})
 
     has_loadstring = bool(re.search(r"\bloadstring\s*\(", code_only, re.I))
     has_http = bool(re.search(r"\b(?:HttpGet|HttpPost|RequestAsync)\s*\(", code_only, re.I))
