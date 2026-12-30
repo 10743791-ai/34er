@@ -8,7 +8,7 @@
 
 ## Instala BloxBot
 
-1. **Descarga:** [Baja el ZIP de BloxBot](https://github.com/10743791-ai/34er/archive/refs/heads/main.zip) y elige **Extraer todo**.
+1. **Descarga:** [Baja el ZIP de BloxBot](https://github.com/10743791-ai/bloxbot/archive/refs/heads/main.zip) y elige **Extraer todo**.
 2. **Prepara Python:** si no lo tienes, instala Python 3.10 o posterior desde [python.org](https://www.python.org/downloads/windows/). Durante la instalación, incluye Python Launcher y Tcl/Tk. Después, abre la carpeta extraída y haz doble clic en `INICIAR_BLOXBOT.bat`.
 3. **Importa el plugin:** en Roblox Studio, importa `roblox-plugin/BloxBotBridge.lua` como plugin local. Luego pulsa el botón **BloxBot** de la barra de herramientas para abrir su panel.
 4. **Conecta:** en el panel, pulsa **Connect to BloxBot**. Si Studio pregunta si permites la conexión local, acepta solo si estás usando la copia de BloxBot que descargaste y confías en ella.
