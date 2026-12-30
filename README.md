@@ -6,6 +6,17 @@ Encuentra scripts duplicados y posibles backdoors en tu juego de Roblox, sin sub
 
 Funciona en tu PC junto a Roblox Studio. Es para creadores que tienen muchos scripts mezclados y ya no saben cuál es cuál.
 
+## Lenguajes compatibles
+
+El escaneo de carpetas local puede revisar:
+
+- **Luau** (`.lua`, `.luau`): reglas específicas para Roblox, como `require` por ID, peticiones HTTP, `InsertService:LoadAsset`, `loadstring` y texto codificado.
+- **Python** (`.py`): uso de `eval`/`exec`, solicitudes con `requests`, `httpx` o `urllib`, y ejecución de procesos.
+- **JavaScript** (`.js`, `.jsx`, `.mjs`, `.cjs`) y **TypeScript** (`.ts`, `.tsx`): uso de `eval`, `new Function`, `fetch`, `axios`, solicitudes HTTP y procesos externos.
+
+En todos los lenguajes también busca archivos duplicados y notas TODO en comentarios. Estos análisis son comprobaciones estáticas sencillas, no un análisis completo de cada lenguaje ni una prueba de que un archivo sea malicioso. Los avisos son pistas para revisar a mano.
+
+**Importante:** el análisis del proyecto local admite los cinco grupos anteriores. El escaneo conectado directamente a Roblox Studio sigue revisando scripts Luau del juego.
 ## Qué revisa
 
 - Scripts duplicados.
@@ -48,14 +59,14 @@ Consulta la [guía de instalación paso a paso](docs/GUIA_DE_INSTALACION.md) si 
 
 ## Pruébalo en 1 minuto
 
-La carpeta `ejemplo-para-probar` contiene cinco archivos Lua de muestra. Para probar el escáner local:
+La carpeta `ejemplo-para-probar` contiene cinco muestras Lua y una muestra de Python, JavaScript y TypeScript. Para probar el escáner local:
 
 1. Abre BloxBot.
 2. Pulsa **Choose folder…** y elige la carpeta `ejemplo-para-probar`.
 3. Pulsa **Scan project**.
-4. El escaneo de ejemplo muestra el grupo duplicado `Monedas.lua` y `Monedas2.lua`, `loadstring` en `Puerta.lua`, la nota TODO de `Notas.lua` y `string.char` con ocho números en `Sospechoso.lua` (riesgo medio).
+4. El escaneo muestra el grupo duplicado `Monedas.lua` y `Monedas2.lua`, `loadstring` en `Puerta.lua`, la nota TODO de `Notas.lua` y `string.char` con ocho números en `Sospechoso.lua` (riesgo medio). También verás los tres archivos de ejemplo Python, JavaScript y TypeScript en el inventario.
 
-Es un ejemplo falso y seguro: `Sospechoso.lua` solo construye la palabra “BloxBot!” en memoria; no conecta a internet ni carga assets. El texto de `loadstring` de `Puerta.lua` solo se analiza, no se ejecuta. Escanear no modifica ningún archivo.
+Los ocho archivos de ejemplo son pequeños y no contienen conexiones reales ni cargas externas. El texto de `loadstring` de `Puerta.lua` solo se analiza, no se ejecuta. Escanear no modifica ningún archivo.
 
 ## Estado honesto
 
