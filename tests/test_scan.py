@@ -142,10 +142,13 @@ class BloxBotScannerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             marker = root / "should_not_exist.txt"
-            (root / "main.py").write_text(
-                "import requests\nrequests.get(url)\nexec(payload)\n",
-                encoding="utf-8",
+            python_source = (
+                "import requests\nrequests.get(url)\n"
+                "exec(" + repr(
+                    "__import__('pathlib').Path('should_not_exist.txt').write_text('bad')"
+                ) + ")\n"
             )
+            (root / "main.py").write_text(python_source, encoding="utf-8")
             (root / "web.js").write_text(
                 "const value = await fetch(url);\neval(value);\n",
                 encoding="utf-8",
