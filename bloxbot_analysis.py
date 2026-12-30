@@ -44,6 +44,50 @@ RULES = (
 )
 
 
+RULE_METADATA = {
+    "dynamic-code": ("alto", "Ejecución de código dinámico", "Este script puede ejecutar código creado durante la ejecución.", "Comprueba quién proporciona el código y si realmente necesitas esta función."),
+    "require-asset": ("alto", "Carga un módulo externo", "Este script intenta cargar un módulo por número o ID de Roblox.", "Verifica el propietario, el contenido y el motivo de esa dependencia."),
+    "network-request": ("medio", "Conexión a internet", "Este script puede traer datos o código desde internet.", "Revisa la dirección de destino y qué datos envía o recibe."),
+    "insertservice-loadasset": ("medio", "Carga de un recurso externo", "Este script puede insertar un recurso publicado en Roblox.", "Comprueba el ID, el origen y el contenido del recurso."),
+    "encoded-string": ("medio", "Texto posiblemente oculto", "Este script contiene texto construido u oculto mediante muchos códigos.", "Decodifica el texto con cuidado y revisa qué intenta representar."),
+    "possible-busy-loop": ("medio", "Bucle que puede bloquear", "Este bucle podría consumir demasiados recursos si no espera.", "Comprueba que el bucle tenga una espera o condición de salida."),
+    "legacy-wait": ("bajo", "Espera antigua", "Este script usa wait(), una forma antigua de esperar.", "Valora cambiarlo por task.wait() si corresponde."),
+    "legacy-spawn": ("bajo", "Tarea antigua", "Este script usa spawn(), una forma antigua de iniciar tareas.", "Valora cambiarlo por task.spawn() si corresponde."),
+    "legacy-delay": ("bajo", "Retraso antiguo", "Este script usa delay(), una forma antigua de programar tareas.", "Valora cambiarlo por task.delay() si corresponde."),
+    "todo-marker": ("bajo", "Nota pendiente", "Este comentario contiene una tarea o recordatorio pendiente.", "Comprueba si la tarea sigue pendiente y quién debe resolverla."),
+    "empty-script": ("bajo", "Script vacío", "Este script no contiene texto ejecutable.", "Confirma que esté vacío intencionadamente."),
+}
+RISK_ORDER = {"alto": 0, "medio": 1, "bajo": 2}
+
+
+def _enrich_finding(finding):
+    level, title, explanation, review = RULE_METADATA.get(
+        finding["code"], ("bajo", finding["code"].replace("-", " ").title(),
+                          finding.get("message", "Revisa este aviso."),
+                          "Revisa manualmente este aviso.")
+    )
+    finding.update({"nivel": level, "titulo": title,
+                    "explicacion": explanation, "que_revisar": review})
+
+
+def _encoded_string_lines(source, comments_only):
+    # API-name patterns stay masked in strings. This targeted exception counts
+    # only dense encoded escapes in ordinary quoted literals, never comments.
+    pattern = re.compile(r"""(["'])(?:\\.|(?!\1)[^\\])*?\1""")
+    for match in pattern.finditer(source):
+        if comments_only[match.start()] not in ("'", '"'):
+            escapes = re.findall(r"\\x[0-9a-fA-F]{2}|\\[0-9]{3}", match.group(0), re.I)
+            if len(escapes) >= 8:
+                yield source.count("\n", 0, match.start()) + 1, len(escapes)
+
+
+def _sort_findings(findings):
+    return sorted(findings, key=lambda item: (
+        RISK_ORDER.get(item.get("nivel", "bajo"), 3),
+        item.get("line", 0), item.get("code", "")
+    ))
+
+
 def _mask_region(chars, source, start, end):
     """Replace non-newline characters in a region, preserving offsets and lines."""
     for index in range(start, end):
@@ -134,6 +178,7 @@ def analyze_source(path, class_name, source):
 
     def add_finding(finding):
         nonlocal findings_truncated
+        _enrich_finding(finding)
         if len(findings) < MAX_FINDINGS_PER_SCRIPT:
             findings.append(finding)
         else:
@@ -164,6 +209,42 @@ def analyze_source(path, class_name, source):
                 "line": line_number,
                 "message": "Contains a TODO/FIXME/HACK marker that may need attention.",
             })
+
+        # High-risk require() of a numeric asset ID; local ModuleScripts stay valid.
+        for require_match in re.finditer(r"\brequire\s*\((?P<arg>[^()\n]*)\)", code_line, re.I):
+            argument = require_match.group("arg").strip()
+            original_line = lines[line_number - 1] if line_number <= len(lines) else ""
+            asset_uri = re.match(r""" \brequire\s*\(\s*["']rbxassetid://\d+["']\s*\)""".lstrip(), original_line[require_match.start():], re.I)
+            if re.fullmatch(r"\d+", argument) or asset_uri:
+                add_finding({"code": "require-asset", "severity": "warning",
+                             "line": line_number, "message": "Uses require() with a numeric Roblox asset ID."})
+
+        if re.search(r"\b(?:HttpGet|HttpPost|RequestAsync)\s*\(", code_line, re.I):
+            add_finding({"code": "network-request", "severity": "info",
+                         "line": line_number, "message": "Uses an HTTP request method; review the remote destination."})
+
+        if re.search(r"\bInsertService\s*[:.]\s*LoadAsset\s*\(", code_line, re.I):
+            add_finding({"code": "insertservice-loadasset", "severity": "info",
+                         "line": line_number, "message": "Uses InsertService:LoadAsset() to load a Roblox asset."})
+
+        for char_call in re.finditer(r"\bstring\s*\.\s*char\s*\(([^()\n]*)\)", code_line, re.I):
+            args = [part.strip() for part in char_call.group(1).split(",")]
+            if len(args) >= 8 and all(re.fullmatch(r"\d+", part) for part in args):
+                add_finding({"code": "encoded-string", "severity": "info",
+                             "line": line_number, "message": "Uses string.char() with eight or more numeric values."})
+
+    for string_line, escape_count in _encoded_string_lines(source, comments_only):
+        add_finding({"code": "encoded-string", "severity": "info", "line": string_line,
+                     "message": f"Contains a quoted string with {escape_count} encoded escapes."})
+
+    has_loadstring = bool(re.search(r"loadstrings*(", code_only, re.I))
+    has_http = bool(re.search(r"(?:HttpGet|HttpPost|RequestAsync)s*(", code_only, re.I))
+    if has_loadstring and has_http:
+        for finding in findings:
+            if finding["code"] in {"dynamic-code", "network-request"}:
+                finding.update({"nivel": "alto", "titulo": "Descarga y ejecución de código",
+                                "explicacion": "Este script podría bajar código de internet y ejecutarlo.",
+                                "que_revisar": "Verifica el destino, el contenido descargado y por qué se ejecuta."})
 
     block_stack = []
     yield_count = 0
@@ -220,7 +301,7 @@ def analyze_source(path, class_name, source):
         "line_count": len(lines),
         "byte_count": len(encoded),
         "sha256": hashlib.sha256(encoded).hexdigest(),
-        "findings": findings,
+        "findings": _sort_findings(findings),
         "findings_truncated": findings_truncated,
     }
 
