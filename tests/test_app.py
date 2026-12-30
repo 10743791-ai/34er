@@ -202,7 +202,9 @@ class BloxBotHTTPTests(unittest.TestCase):
         )
         self.assertEqual(latest["summary"]["possible_unreferenced_module_count"], 1)
         self.assertEqual(latest["inventory"][0]["name"], "Part")
-        self.assertEqual(latest["scripts"][0]["findings"][0]["code"], "todo-marker")
+        finding_codes = [item["code"] for item in latest["scripts"][0]["findings"]]
+        self.assertEqual(finding_codes[0], "possible-busy-loop")
+        self.assertIn("todo-marker", finding_codes)
         self.assertFalse(latest["source_retained"])
         self.assertNotIn("while true do", json.dumps(latest))
         self.assertNotIn("print('running')", json.dumps(latest))
