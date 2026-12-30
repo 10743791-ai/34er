@@ -2,7 +2,7 @@
 
 ![BloxBot encuentra scripts duplicados y posibles backdoors](docs/assets/bloxbot-banner.svg)
 
-Encuentra scripts duplicados y posibles backdoors en tu juego de Roblox, sin subir tu código a internet.
+Encuentra scripts duplicados y posibles backdoors en tu juego de Roblox. El escaneo no sube tu código a internet; solo sale de tu PC si activas la IA en la nube y confirmas el envío.
 
 Funciona en tu PC junto a Roblox Studio. Es para creadores que tienen muchos scripts mezclados y ya no saben cuál es cuál.
 
@@ -52,9 +52,32 @@ BloxBot puede usar un modelo de IA que corre en tu propia PC con [Ollama](https:
 
 Límites: scripts de hasta 16 KB, leídos desde la carpeta de tu PC (no directamente desde Studio). BloxBot solo se conecta a `127.0.0.1:11434` y rechaza los modelos en la nube de Ollama. Para apagar también las funciones en la nube dentro de Ollama, define la variable de Windows `OLLAMA_NO_CLOUD=1`.
 
+## IA en la nube con API key (opcional)
+
+No necesitas instalar un modelo, pero **tu script sale de tu PC**. Está apagada cada vez que abres BloxBot.
+
+1. Crea una API key en la página de tu proveedor:
+
+| Proveedor | Dónde crear la clave | Costo del modelo preestablecido, por 1 millón de tokens (revisado el 30/12/2026) |
+|---|---|---|
+| Gemini | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) | `gemini-3.8-flash`: tiene nivel gratis con límites. De pago: $0.75 entrada y $3.75 salida hasta el 31/12/2026; $1.50 y $7.50 desde el 01/01/2027 ([precios](https://ai.google.dev/gemini-api/docs/pricing)) |
+| Groq | [console.groq.com/keys](https://console.groq.com/keys) | `openai/gpt-oss-120b`: tiene nivel gratis con límites (8,000 tokens por minuto: un script largo puede no caber). De pago: $0.33 entrada y $0.71 salida ([precios](https://console.groq.com/docs/models)) |
+| OpenAI | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) | `gpt-6-luna`: sin nivel gratis; $0.10 entrada y $0.50 salida ([precios](https://developers.openai.com/api/docs/pricing)) |
+
+2. En BloxBot, carga tu carpeta y elige un script.
+3. Marca **IA en la nube (API key)**, elige el proveedor y pega la clave en **API key**. Con **Otro** puedes escribir la URL (solo `https://`) y el modelo de un servicio compatible con OpenAI.
+4. Pulsa **Explicar avisos** o **Sugerir arreglo**, lee el aviso y confirma. Nada se guarda sin **Preview diff** y **Apply approved change**.
+
+Ten en cuenta:
+- La API de Gemini exige tener **18 años o más**. En su nivel gratis, Google puede usar lo que envíes para mejorar sus productos y puede haber revisión humana ([condiciones](https://ai.google.dev/gemini-api/terms)).
+- No compartas tu clave ni la pegues en un script. Si se filtra, bórrala en la página del proveedor.
+- Los precios y los nombres de modelos cambian. Si un modelo deja de existir, escribe otro en **Modelo**.
+
 ## Privacidad
 
-- Todo corre en tu PC; no sube tu código a internet.
+- El escaneo, el plugin y la IA local funcionan en tu PC y no suben tu código a internet.
+- Excepción: si activas **IA en la nube (API key)** y confirmas el aviso, ese script completo y sus avisos se envían al proveedor que elegiste (usa el proxy de tu sistema si tienes uno). Se aplican sus condiciones de privacidad y de cobro.
+- La API key se escribe en la ventana y solo queda en memoria: BloxBot no la guarda en disco ni la escribe en registros. Se borra al cerrar o al cambiar la URL.
 - Escanear no lee datos de jugadores ni modifica tu juego.
 - Antes de aplicar una edición aprobada, BloxBot guarda una copia de seguridad.
 
@@ -86,6 +109,6 @@ Los ocho archivos de ejemplo son pequeños y no contienen conexiones reales ni c
 
 ## Estado honesto
 
-Hoy BloxBot revisa y ayuda a ordenar tu proyecto. La IA local es opcional y sus respuestas pueden estar equivocadas: nunca cambia archivos por su cuenta.
+Hoy BloxBot revisa y ayuda a ordenar tu proyecto. La IA (local o en la nube) es opcional y sus respuestas pueden estar equivocadas: nunca cambia archivos por su cuenta.
 
 Más información: [detalles técnicos](docs/DETALLES_TECNICOS.md) · [licencia MIT](LICENSE).

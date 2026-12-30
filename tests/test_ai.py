@@ -1,8 +1,10 @@
 import json
 import queue
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import bloxbot_ai
 from bloxbot_analysis import analyze_source
@@ -62,6 +64,83 @@ class LocalAITests(unittest.TestCase):
                 bloxbot_ai.explain_warnings("m", "print(1)")
 
 
+KEY = "sk-test-SECRET123"
+URL = "https://example.test/v1"
+
+
+def fake_cloud(body=None, error=None):
+    opener = MagicMock()
+    if error:
+        opener.open.side_effect = error
+    else:
+        response = opener.open.return_value.__enter__.return_value
+        response.read.return_value = json.dumps(body).encode()
+    return opener, patch("bloxbot_ai.build_opener", return_value=opener)
+
+
+def reply(content, finish="stop"):
+    return {"choices": [{"message": {"content": content}, "finish_reason": finish}]}
+
+
+class CloudAITests(unittest.TestCase):
+    def test_request_goes_to_the_chosen_https_service(self):
+        opener, fake = fake_cloud(reply("```lua\nprint(2)\n```"))
+        with fake:
+            result = bloxbot_ai.suggest_fix("m", "print(1)\n", (URL + "/", KEY))
+        self.assertEqual(result, "print(2)\n")
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, URL + "/chat/completions")
+        self.assertEqual(request.unredirected_hdrs["Authorization"], "Bearer " + KEY)
+        self.assertNotIn(KEY.encode(), request.data)
+
+    def test_unsafe_settings_send_nothing(self):
+        for url, key in (("http://example.test/v1", KEY), ("https://a@example.test", KEY),
+                         ("https://example.test/?k=1", KEY), ("https://", KEY),
+                         (URL, ""), (URL, "abc\r\nX: injected")):
+            opener, fake = fake_cloud(reply("x"))
+            with fake, self.assertRaises(bloxbot_ai.AIError):
+                bloxbot_ai.explain_warnings("m", "print(1)", (url, key))
+            opener.open.assert_not_called()
+
+    def test_errors_never_show_the_key_or_server_text(self):
+        for code in (302, 401, 429, 500):
+            error = HTTPError(URL, code, "bad " + KEY, {}, None)
+            _, fake = fake_cloud(error=error)
+            with fake, self.assertRaises(bloxbot_ai.AIError) as caught:
+                bloxbot_ai.explain_warnings("m", "print(1)", (URL, KEY))
+            self.assertNotIn(KEY, str(caught.exception))
+
+    def test_cut_or_broken_answers_are_rejected(self):
+        for body in (reply("x", "length"), {"choices": []}, [], reply(None)):
+            _, fake = fake_cloud(body)
+            with fake, self.assertRaises(bloxbot_ai.AIError):
+                bloxbot_ai.explain_warnings("m", "print(1)", (URL, KEY))
+
+
+class CloudConsentTests(unittest.TestCase):
+    def test_saying_no_sends_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "a.lua").write_text("print(1)\n")
+            window = object.__new__(BloxBotWindow)
+            window._closing = window._ai_running = False
+            values = {"ai_enabled": False, "ai_cloud": True, "selected_script": "a.lua",
+                      "ai_model": "local", "ai_cloud_url": URL, "ai_cloud_model": "m", "ai_key": KEY}
+            for name, value in values.items():
+                setattr(window, name, MagicMock(get=MagicMock(return_value=value)))
+            window.status = MagicMock()
+            window._root = lambda: Path(folder).resolve()
+            window._ai_context = lambda: ("f", "a.lua", "")
+            with patch("bloxbot_desktop.messagebox") as box, \
+                    patch("bloxbot_desktop.threading.Thread") as thread:
+                box.askyesno.return_value = False
+                window.ask_ai("explain")
+            text = box.askyesno.call_args.args[1]
+            self.assertIn("a.lua", text)
+            self.assertIn("example.test", text)
+            self.assertNotIn(KEY, text)
+            thread.assert_not_called()
+
+
 class StaleAnswerTests(unittest.TestCase):
     def _window(self, enabled, current):
         window = object.__new__(BloxBotWindow)
@@ -69,6 +148,7 @@ class StaleAnswerTests(unittest.TestCase):
         window._ai_results = queue.Queue()
         window._ai_results.put(("fix", ("f", "a.lua", "old"), "new", None))
         window.ai_enabled = MagicMock(get=MagicMock(return_value=enabled))
+        window.ai_cloud = MagicMock(get=MagicMock(return_value=False))
         window._ai_context = lambda: ("f", current, "old")
         for name in ("toggle_ai", "status", "proposal", "root"):
             setattr(window, name, MagicMock())

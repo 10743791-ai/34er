@@ -27,7 +27,9 @@ from bloxbot_changes import (
     restore_backup,
 )
 from bloxbot_report import prepare_report_export
-from bloxbot_ai import DEFAULT_MODEL, explain_warnings, suggest_fix
+from bloxbot_ai import (
+    CLOUD_PRESETS, DEFAULT_MODEL, check_cloud, check_source, explain_warnings, suggest_fix,
+)
 from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
 
 
@@ -60,6 +62,13 @@ class BloxBotWindow:
         # Deliberately not saved: the AI starts off every time BloxBot opens.
         self.ai_enabled = tk.BooleanVar(value=False)
         self.ai_model = tk.StringVar(value=DEFAULT_MODEL)
+        self.ai_cloud = tk.BooleanVar(value=False)
+        self.ai_provider = tk.StringVar(value="Gemini")
+        self.ai_cloud_url = tk.StringVar(value=CLOUD_PRESETS["Gemini"][0])
+        self.ai_cloud_model = tk.StringVar(value=CLOUD_PRESETS["Gemini"][1])
+        self.ai_key = tk.StringVar()  # memory only, never saved
+        # A key belongs to one address: changing it empties the field.
+        self.ai_cloud_url.trace_add("write", lambda *_: self.ai_key.set(""))
         self._ai_results = queue.Queue()
         self._ai_running = False
         self.connection = tk.StringVar(value="Studio: comprobando conexión local…")
@@ -187,7 +196,7 @@ class BloxBotWindow:
         ai_row = ttk.Frame(outer)
         ai_row.pack(fill="x")
         ttk.Checkbutton(ai_row, text="IA local (Ollama)", variable=self.ai_enabled,
-                        command=self.toggle_ai).pack(side="left")
+                        command=lambda: self.toggle_ai("local")).pack(side="left")
         ttk.Label(ai_row, text="Modelo:").pack(side="left", padx=(8, 4))
         ttk.Entry(ai_row, textvariable=self.ai_model, width=22).pack(side="left")
         self.ai_explain_button = ttk.Button(
@@ -198,6 +207,24 @@ class BloxBotWindow:
             ai_row, text="Sugerir arreglo", state="disabled",
             command=lambda: self.ask_ai("fix"))
         self.ai_fix_button.pack(side="left", padx=(6, 0))
+
+        cloud_row = ttk.Frame(outer)
+        cloud_row.pack(fill="x", pady=(4, 0))
+        ttk.Checkbutton(cloud_row, text="IA en la nube (API key)", variable=self.ai_cloud,
+                        command=lambda: self.toggle_ai("cloud")).pack(side="left")
+        provider = ttk.Combobox(cloud_row, textvariable=self.ai_provider, state="readonly",
+                                values=list(CLOUD_PRESETS), width=9)
+        provider.pack(side="left", padx=(8, 0))
+        provider.bind("<<ComboboxSelected>>", self.choose_provider)
+        ttk.Label(cloud_row, text="Modelo:").pack(side="left", padx=(8, 4))
+        ttk.Entry(cloud_row, textvariable=self.ai_cloud_model, width=24).pack(side="left")
+
+        key_row = ttk.Frame(outer)
+        key_row.pack(fill="x", pady=(4, 0))
+        ttk.Label(key_row, text="URL:").pack(side="left")
+        ttk.Entry(key_row, textvariable=self.ai_cloud_url, width=52).pack(side="left", padx=(4, 8))
+        ttk.Label(key_row, text="API key:").pack(side="left")
+        ttk.Entry(key_row, textvariable=self.ai_key, show="*", width=24).pack(side="left", padx=4)
 
         action_row = ttk.Frame(outer)
         action_row.pack(fill="x", pady=4)
@@ -1022,8 +1049,19 @@ class BloxBotWindow:
             self.reviewed_script_path = None
             messagebox.showerror("Change not applied", str(exc))
 
-    def toggle_ai(self):
-        state = "normal" if self.ai_enabled.get() and not self._ai_running else "disabled"
+    def choose_provider(self, _event=None):
+        url, model = CLOUD_PRESETS[self.ai_provider.get()]
+        self.ai_cloud_url.set(url)
+        self.ai_cloud_model.set(model)
+
+    def toggle_ai(self, chosen=None):
+        # Only one of the two can be on.
+        if chosen == "local" and self.ai_enabled.get():
+            self.ai_cloud.set(False)
+        elif chosen == "cloud" and self.ai_cloud.get():
+            self.ai_enabled.set(False)
+        on = self.ai_enabled.get() or self.ai_cloud.get()
+        state = "normal" if on and not self._ai_running else "disabled"
         self.ai_explain_button.configure(state=state)
         self.ai_fix_button.configure(state=state)
 
@@ -1032,8 +1070,9 @@ class BloxBotWindow:
         return (self.folder.get(), self.selected_script.get(), self.proposal.get("1.0", "end-1c"))
 
     def ask_ai(self, kind):
-        """Ask the local model about the selected file. Never writes to disk."""
-        if self._closing or self._ai_running or not self.ai_enabled.get():
+        """Ask the chosen model about the selected file. Never writes to disk."""
+        cloud_on = self.ai_cloud.get()
+        if self._closing or self._ai_running or not (cloud_on or self.ai_enabled.get()):
             return
         try:
             relative = self.selected_script.get()
@@ -1049,28 +1088,45 @@ class BloxBotWindow:
                 "La sugerencia de la IA lo reemplazará. ¿Continuar?",
             ):
                 return
+            model, cloud = self.ai_model.get(), None
+            if cloud_on:
+                check_source(source)
+                url, model, key, host = check_cloud(
+                    self.ai_cloud_url.get(), self.ai_cloud_model.get(), self.ai_key.get())
+                if not messagebox.askyesno(
+                    "Enviar script a internet",
+                    f"Este script SALDRÁ de tu PC:\n\n{relative} ({len(source.encode('utf-8'))} bytes)"
+                    f"\n\nSe enviará completo, con los avisos, a:\n{host}\nModelo: {model}\n\n"
+                    "El proveedor puede guardarlo o usarlo, y puede cobrarte. "
+                    "No lo envíes si tiene contraseñas, claves o datos personales.\n\n¿Enviar?",
+                    icon="warning", default="no",
+                ):
+                    self.status.set("No se envió nada.")
+                    return
+                cloud = (url, key)
         except (OSError, ValueError) as exc:
-            messagebox.showerror("IA local", str(exc))
+            messagebox.showerror("IA", str(exc))
             return
 
         self._ai_running = True
         self.toggle_ai()
-        self.status.set("Consultando la IA local… puede tardar unos minutos.")
+        self.status.set("Consultando la IA… puede tardar unos minutos.")
         threading.Thread(
             target=self._run_ai,
-            args=(kind, self.ai_model.get(), source, context),
+            args=(kind, model, source, context, cloud),
             daemon=True,
         ).start()
         self.root.after(100, self._poll_ai)
 
-    def _run_ai(self, kind, model, source, context):
+    def _run_ai(self, kind, model, source, context, cloud=None):
         try:
             ask = suggest_fix if kind == "fix" else explain_warnings
-            self._ai_results.put((kind, context, ask(model, source), None))
+            self._ai_results.put((kind, context, ask(model, source, cloud), None))
         except ValueError as exc:
             self._ai_results.put((kind, context, None, str(exc)))
         except Exception as exc:
-            self._ai_results.put((kind, context, None, f"Error inesperado de la IA: {exc}"))
+            # Only the error type: the message could contain the request or key.
+            self._ai_results.put((kind, context, None, f"Error inesperado de la IA ({type(exc).__name__})."))
 
     def _poll_ai(self):
         if self._closing:
@@ -1083,11 +1139,11 @@ class BloxBotWindow:
 
         self._ai_running = False
         self.toggle_ai()
-        if not self.ai_enabled.get():
+        if not (self.ai_enabled.get() or self.ai_cloud.get()):
             self.status.set("IA desactivada. La respuesta se descartó.")
         elif error:
-            self.status.set("La IA local no respondió. Nada cambió.")
-            messagebox.showerror("IA local", error)
+            self.status.set("La IA no respondió. Nada cambió.")
+            messagebox.showerror("IA", error)
         elif context != self._ai_context():
             self.status.set("Cambiaste el script o la propuesta. La respuesta de la IA se descartó.")
         elif kind == "explain":
