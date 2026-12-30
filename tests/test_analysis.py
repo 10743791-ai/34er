@@ -195,9 +195,13 @@ class BloxBotAnalysisTests(unittest.TestCase):
         long_char = analyze_source("A", "Script", "local x = string.char(1,2,3,4,5,6,7,8)\n")
         short_char = analyze_source("A", "Script", "local x = string.char(65,66)\n")
         escaped = analyze_source("A", "Script", r'local x = "\065\066\067\068\069\070\071\072"' + "\n")
+        escaped_hex = analyze_source("A", "Script", r'local x = "\x41\x42\x43\x44\x45\x46\x47\x48"' + "\n")
+        short_escaped = analyze_source("A", "Script", r'local x = "\065\066\067\068\069\070\071"' + "\n")
         self.assertIn("encoded-string", {f["code"] for f in long_char["findings"]})
         self.assertNotIn("encoded-string", {f["code"] for f in short_char["findings"]})
         self.assertIn("encoded-string", {f["code"] for f in escaped["findings"]})
+        self.assertIn("encoded-string", {f["code"] for f in escaped_hex["findings"]})
+        self.assertNotIn("encoded-string", {f["code"] for f in short_escaped["findings"]})
         self.assertEqual(next(f for f in escaped["findings"] if f["code"] == "encoded-string")["nivel"], "medio")
 
     def test_new_patterns_inside_comments_and_ordinary_strings_are_ignored(self):
