@@ -148,7 +148,13 @@ def prepare_sarif_export(report):
                         rule_id, normalized_path, line, message
                     )
                 },
-                "properties": {"bloxbotHeuristic": True},
+                "properties": {
+                    "bloxbotHeuristic": True,
+                    **({"nivel": risk_level} if isinstance(risk_level, str) else {}),
+                    **({"titulo": title} if isinstance(title, str) else {}),
+                    **({"explicacion": explanation} if isinstance(explanation, str) else {}),
+                    **({"que_revisar": review} if isinstance(review, str) else {}),
+                },
             }
             if isinstance(class_name, str) and class_name:
                 result["properties"]["scriptClass"] = class_name
