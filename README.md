@@ -1,5 +1,7 @@
 # BloxBot
 
+![BloxBot encuentra scripts duplicados y posibles backdoors](docs/assets/bloxbot-banner.svg)
+
 Encuentra scripts duplicados y posibles backdoors en tu juego de Roblox, sin subir tu código a internet.
 
 Funciona en tu PC junto a Roblox Studio. Es para creadores que tienen muchos scripts mezclados y ya no saben cuál es cuál.
