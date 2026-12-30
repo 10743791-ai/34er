@@ -700,15 +700,19 @@ class BloxBotWindow:
             "PROJECT SCAN",
             "=" * 50,
             f"Folder: {result['root']}",
-            f"Luau scripts found: {result['script_count']}",
+            f"Source files found: {result['script_count']}",
             f"Source bytes read: {result.get('total_source_bytes', 0):,}",
+            "Languages: " + ", ".join(
+                f"{language} ({count})"
+                for language, count in result.get("language_counts", {}).items()
+            ),
             f"Review warnings: {finding_counts.get('warning', 0)}",
             f"Informational hints: {finding_counts.get('info', 0)}",
             "",
             "SCRIPTS",
             "-" * 50,
         ]
-        lines.extend(f"  • {name}" for name in result["scripts"] or ["No .lua or .luau files found."])
+        lines.extend(f"  • {name}" for name in result["scripts"] or ["No supported source files found."])
 
         review_items = [
             (report["path"], finding)
@@ -757,8 +761,12 @@ class BloxBotWindow:
             "Scanning is read-only; BloxBot did not execute or change project files.",
         ])
         self._write(self.output, "\n".join(lines))
-        self.script_box["values"] = result["scripts"]
-        self.status.set(f"Scan complete: {result['script_count']} script(s) found.")
+        # Editing remains limited to Lua/Luau; other languages are inspection-only.
+        self.script_box["values"] = [
+            name for name in result["scripts"]
+            if Path(name).suffix.lower() in {".lua", ".luau"}
+        ]
+        self.status.set(f"Scan complete: {result['script_count']} source file(s) found.")
         self.refresh_backups()
 
 
