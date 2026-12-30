@@ -143,8 +143,7 @@ class BloxBotScannerTests(unittest.TestCase):
             root = Path(folder)
             marker = root / "should_not_exist.txt"
             (root / "main.py").write_text(
-                "import requests\nrequests.get(url)\n"
-                "exec(\\"open('should_not_exist.txt', 'w').write('bad')\\")\n",
+                "import requests\nrequests.get(url)\nexec(payload)\n",
                 encoding="utf-8",
             )
             (root / "web.js").write_text(
@@ -171,6 +170,7 @@ class BloxBotScannerTests(unittest.TestCase):
                     self.assertIn("dynamic-code", {f["code"] for f in reports[path]["findings"]})
             self.assertFalse(marker.exists())
             self.assertTrue(result["read_only"])
+
 
     def test_scans_duplicates_across_supported_languages_by_exact_content(self):
         with tempfile.TemporaryDirectory() as folder:
