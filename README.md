@@ -29,7 +29,7 @@ Monedas.lua | duplicado de Monedas2.lua
 Necesitas Windows 10 u 11 y Python 3.10 o más nuevo.
 Si no tienes Python, descárgalo desde [Python para Windows](https://www.python.org/downloads/windows/).
 
-**[Descargar BloxBot completo (ZIP)](https://github.com/10743791-ai/34er/archive/refs/heads/main.zip)**
+**[Descargar BloxBot completo (ZIP)](https://github.com/10743791-ai/bloxbot/archive/refs/heads/main.zip)**
 
 1. Descarga el ZIP y elige **Extraer todo**.
 2. Abre la carpeta y haz doble clic en **`INICIAR_BLOXBOT.bat`**.
