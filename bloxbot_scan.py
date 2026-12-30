@@ -11,8 +11,10 @@ from collections import Counter
 from pathlib import Path
 
 from bloxbot_analysis import analyze_source
+from bloxbot_multilang import LANGUAGE_BY_EXTENSION, analyze_multilang_source
 
-EXTENSIONS = {".lua", ".luau"}
+LUA_EXTENSIONS = {".lua", ".luau"}
+EXTENSIONS = LUA_EXTENSIONS | set(LANGUAGE_BY_EXTENSION)
 SKIP_DIRS = {".git", ".svn", "node_modules", "__pycache__"}
 MAX_FILE_BYTES = 1_000_000
 MAX_PROJECT_SCRIPTS = 5_000
@@ -31,6 +33,7 @@ def scan_project(root):
     hashes = {}
     analysis = []
     finding_counts = Counter()
+    language_counts = Counter()
     omitted_findings = 0
     total_source_bytes = 0
     scan_limit_reached = False
@@ -84,11 +87,19 @@ def scan_project(root):
                 total_source_bytes += len(raw)
                 source = raw.decode("utf-8")
                 digest = hashlib.sha256(raw).hexdigest()
-                report = analyze_source(name, "Script file", source)
+                extension = path.suffix.lower()
+                if extension in LUA_EXTENSIONS:
+                    language = "Luau"
+                    report = analyze_source(name, "Script file", source)
+                else:
+                    language = LANGUAGE_BY_EXTENSION[extension]
+                    report = analyze_multilang_source(name, source, language)
+                report["language"] = language
                 # Keep the digest calculated from the exact bytes read from disk.
                 report["sha256"] = digest
 
                 files.append(name)
+                language_counts[language] += 1
                 hashes.setdefault(digest, []).append(name)
                 analysis.append(report)
                 omitted_findings += report["findings_truncated"]
@@ -112,6 +123,7 @@ def scan_project(root):
         "root": str(root),
         "script_count": len(files),
         "scripts": files,
+        "language_counts": dict(sorted(language_counts.items())),
         "duplicate_groups": duplicates,
         "skipped_large_files": oversized,
         "unreadable_files": unreadable,
@@ -145,6 +157,10 @@ def main():
     print(f"Project: {result['root']}")
     print(f"Luau scripts found: {result['script_count']}")
     print(f"Source bytes analysed: {result['total_source_bytes']}")
+    print("Languages: " + ", ".join(
+        f"{language} ({count})"
+        for language, count in result["language_counts"].items()
+    ))
     if result["scan_limit_reached"]:
         print("Scan stopped at a safety limit. The project may contain more scripts.")
     print(
@@ -157,14 +173,22 @@ def main():
         for report in result["analysis"]
         for finding in report["findings"]
     ]
+    risk_order = {"alto": 0, "medio": 1, "bajo": 2}
+    findings.sort(key=lambda item: (
+        risk_order.get(item[1].get("nivel", "bajo"), 3),
+        item[0], item[1].get("line", 0),
+    ))
     print("Static review:")
     if not findings:
         print("  No automated review hints found.")
     for path, finding in findings[:MAX_CLI_FINDINGS]:
         print(
-            f"  [{finding['severity'].upper()}] {path}:{finding['line']} "
-            f"{finding['message']}"
+            f"  [{finding.get('nivel', 'bajo').upper()}] "
+            f"{finding.get('titulo', finding['code'])} — "
+            f"{path}:{finding['line']}"
         )
+        print(f"      {finding.get('explicacion', finding['message'])}")
+        print(f"      Qué revisar: {finding.get('que_revisar', 'Revisa manualmente el aviso.')}")
     omitted = max(0, len(findings) - MAX_CLI_FINDINGS) + result["truncated_finding_count"]
     if omitted:
         print(f"  {omitted} additional hint(s) not displayed.")
