@@ -36,7 +36,13 @@ def scan_project(root):
     scan_limit_reached = False
 
     def record_walk_error(error):
-        unreadable.append(str(getattr(error, "filename", None) or error))
+        filename = getattr(error, "filename", None)
+        if filename:
+            try:
+                filename = Path(filename).relative_to(root).as_posix()
+            except ValueError:
+                filename = Path(filename).name
+        unreadable.append(str(filename or error))
 
     # Prune ignored and symbolic-link directories before descending into them.
     for current_name, directory_names, file_names in os.walk(
@@ -54,14 +60,13 @@ def scan_project(root):
             path = current / filename
             if path.is_symlink() or path.suffix.lower() not in EXTENSIONS:
                 continue
+            name = path.relative_to(root).as_posix()
             if len(files) >= MAX_PROJECT_SCRIPTS:
                 scan_limit_reached = True
                 break
             try:
                 if not path.is_file():
                     continue
-                relative = path.relative_to(root)
-                name = relative.as_posix()
                 if path.stat().st_size > MAX_FILE_BYTES:
                     oversized.append(name)
                     continue
@@ -91,7 +96,7 @@ def scan_project(root):
                     finding["severity"] for finding in report["findings"]
                 )
             except (OSError, ValueError, UnicodeError):
-                unreadable.append(str(path))
+                unreadable.append(name)
         if scan_limit_reached:
             break
 

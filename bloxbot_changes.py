@@ -14,6 +14,11 @@ MAX_FILE_BYTES = 1_000_000
 BACKUP_DIR = ".bloxbot_backups"
 BACKUP_MANIFEST = ".bloxbot-manifest.json"
 MAX_MANIFEST_BYTES = 16_384
+WINDOWS_RESERVED_NAMES = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{number}" for number in range(1, 10)),
+    *(f"LPT{number}" for number in range(1, 10)),
+}
 
 
 def _project_root(root):
@@ -27,9 +32,15 @@ def _safe_target(root, relative_path):
     candidate_text = str(relative_path).replace("\\", "/")
     candidate = Path(candidate_text)
     windows_candidate = PureWindowsPath(candidate_text)
+    invalid_windows_component = any(
+        ":" in part
+        or part.rstrip(" .").split(".", 1)[0].upper() in WINDOWS_RESERVED_NAMES
+        for part in candidate.parts
+    )
     if (
         not candidate_text
         or "\x00" in candidate_text
+        or invalid_windows_component
         or candidate.is_absolute()
         or windows_candidate.is_absolute()
         or bool(windows_candidate.drive)
@@ -378,6 +389,7 @@ def restore_backup(root, backup_id, approved=False):
 
     temporary = None
     replaced = False
+    replaced_signature = None
     try:
         temporary = _write_temp(target, restore_bytes)
         if current_hash is None:
@@ -400,17 +412,48 @@ def restore_backup(root, backup_id, approved=False):
         os.replace(temporary, target)
         temporary = None
         replaced = True
+        replaced_stat = target.stat()
+        replaced_signature = (
+            replaced_stat.st_dev,
+            replaced_stat.st_ino,
+            replaced_stat.st_size,
+            replaced_stat.st_mtime_ns,
+            replaced_stat.st_ctime_ns,
+        )
         if _sha256(_read_limited(target, MAX_FILE_BYTES, "Restored file")) != _sha256(restore_bytes):
             raise OSError("Restored content verification failed.")
     except Exception as restore_error:
-        if replaced and current_bytes is not None:
-            try:
-                _atomic_write(target, current_bytes)
-            except OSError as rollback_error:
-                raise OSError(
-                    "The restore failed and automatic rollback also failed. "
-                    f"The pre-restore copy is preserved at: {undo_backup_file}"
-                ) from rollback_error
+        if replaced:
+            if current_bytes is not None:
+                try:
+                    _atomic_write(target, current_bytes)
+                except OSError as rollback_error:
+                    raise OSError(
+                        "The restore failed and automatic rollback also failed. "
+                        f"The pre-restore copy is preserved at: {undo_backup_file}"
+                    ) from rollback_error
+            else:
+                try:
+                    current_stat = target.stat()
+                    current_signature = (
+                        current_stat.st_dev,
+                        current_stat.st_ino,
+                        current_stat.st_size,
+                        current_stat.st_mtime_ns,
+                        current_stat.st_ctime_ns,
+                    )
+                    if current_signature != replaced_signature:
+                        raise OSError(
+                            "The new restore target changed during verification and was left in place."
+                        )
+                    target.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError as cleanup_error:
+                    raise OSError(
+                        "The restore failed and its new target could not be safely removed. "
+                        "Check the target path before continuing."
+                    ) from cleanup_error
         raise restore_error
     finally:
         if temporary is not None:

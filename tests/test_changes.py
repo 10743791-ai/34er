@@ -84,6 +84,18 @@ class BloxBotChangeTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     apply_proposal(self.root, path, "x", approved=True)
 
+    def test_rejects_windows_ads_and_reserved_device_names(self):
+        for path in (
+            "main.lua:hidden.lua",
+            "NUL.lua",
+            "Folder/CON.notes.luau",
+            "COM1.lua",
+            "LPT9.luau",
+        ):
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError):
+                    preview_new_script(self.root, path, "return {}")
+
     def test_rejects_file_changed_after_diff_review(self):
         import hashlib
         reviewed = hashlib.sha256((self.root / "main.luau").read_bytes()).hexdigest()
@@ -158,6 +170,27 @@ class BloxBotChangeTests(unittest.TestCase):
             (self.root / "main.luau").read_text(encoding="utf-8"),
             "changed by another editor\n",
         )
+
+    def test_restore_removes_new_target_if_verification_fails(self):
+        result = apply_proposal(
+            self.root, "main.luau", "print('current')\n", approved=True
+        )
+        target = self.root / "main.luau"
+        target.unlink()
+        original_read = bloxbot_changes._read_limited
+
+        def read_corrupt_restored_file(path, limit, description):
+            if description == "Restored file":
+                return b"corrupt"
+            return original_read(path, limit, description)
+
+        with patch(
+            "bloxbot_changes._read_limited",
+            side_effect=read_corrupt_restored_file,
+        ):
+            with self.assertRaisesRegex(OSError, "Restored content verification failed"):
+                restore_backup(self.root, result["backup_id"], approved=True)
+        self.assertFalse(target.exists())
 
     def test_restore_rejects_a_modified_valid_utf8_backup(self):
         result = apply_proposal(

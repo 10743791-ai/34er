@@ -16,7 +16,16 @@ from urllib.request import urlopen
 from urllib.error import HTTPError
 
 from bloxbot_scan import scan_project
-from bloxbot_changes import MAX_FILE_BYTES, apply_proposal, create_script, list_backups, make_diff, preview_new_script, restore_backup
+from bloxbot_changes import (
+    MAX_FILE_BYTES,
+    _safe_target,
+    apply_proposal,
+    create_script,
+    list_backups,
+    make_diff,
+    preview_new_script,
+    restore_backup,
+)
 from bloxbot_report import prepare_report_export
 from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
 
@@ -213,6 +222,8 @@ class BloxBotWindow:
                 result = "Studio: NOT CONNECTED | Start app.py, then click BloxBot in Studio."
         except (OSError, ValueError, TypeError):
             result = "BloxBot service: OFFLINE | Start app.py in the repository folder."
+        except Exception as exc:
+            result = f"BloxBot service: connection check failed ({exc})."
 
         self._connection_results.put(result)
 
@@ -296,6 +307,8 @@ class BloxBotWindow:
             self._export_results.put(("error", message))
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             self._export_results.put(("error", f"Export failed: {exc}"))
+        except Exception as exc:
+            self._export_results.put(("error", f"Unexpected report export error: {exc}"))
         finally:
             if temporary_path:
                 try:
@@ -370,6 +383,8 @@ class BloxBotWindow:
             self._sarif_export_results.put(("error", message))
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             self._sarif_export_results.put(("error", f"SARIF export failed: {exc}"))
+        except Exception as exc:
+            self._sarif_export_results.put(("error", f"Unexpected SARIF export error: {exc}"))
         finally:
             if temporary_path:
                 try:
@@ -456,6 +471,7 @@ class BloxBotWindow:
                 f"Review hints: {summary.get('info_count', 0)}",
                 f"Additional hints omitted by safety limit: {summary.get('omitted_finding_count', 0)}",
                 f"Duplicate script groups: {summary.get('duplicate_script_group_count', 0)}",
+                f"ModuleScripts with no detected textual reference: {summary.get('possible_unreferenced_module_count', 0)}",
                 "",
                 "CHANGES SINCE PREVIOUS SCAN",
                 "-" * 60,
@@ -523,6 +539,18 @@ class BloxBotWindow:
                 for group in duplicates:
                     lines.append("  =  ".join(group))
 
+            unreferenced_modules = data.get("possible_unreferenced_modules", [])
+            if unreferenced_modules:
+                lines.extend([
+                    "",
+                    "MODULES WITH NO DETECTED TEXTUAL REFERENCE",
+                    "-" * 60,
+                    data.get("module_reference_note", (
+                        "These are review candidates, not proof that a ModuleScript is unused."
+                    )),
+                ])
+                lines.extend(f"  {path}" for path in unreferenced_modules)
+
             lines.extend(["", "EXPLORER INVENTORY", "-" * 60])
             for item in data.get("inventory", []):
                 depth = max(0, min(20, int(item.get("depth", 0))))
@@ -547,6 +575,8 @@ class BloxBotWindow:
             self._studio_scan_results.put(("error", message))
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             self._studio_scan_results.put(("error", f"Could not load Studio scan: {exc}"))
+        except Exception as exc:
+            self._studio_scan_results.put(("error", f"Unexpected Studio scan error: {exc}"))
 
     def _poll_studio_scan(self):
         if self._closing:
@@ -770,6 +800,10 @@ class BloxBotWindow:
             self._project_sarif_export_results.put(("success", str(target)))
         except (OSError, ValueError, TypeError) as exc:
             self._project_sarif_export_results.put(("error", f"Project SARIF export failed: {exc}"))
+        except Exception as exc:
+            self._project_sarif_export_results.put(
+                ("error", f"Unexpected project SARIF export error: {exc}")
+            )
         finally:
             if temporary_path:
                 try:
@@ -803,10 +837,10 @@ class BloxBotWindow:
             relative = self.selected_script.get()
             if not relative:
                 raise ValueError("Choose a script from the list.")
-            target = (root / relative).resolve(strict=True)
-            target.relative_to(root)
-            if target.is_symlink() or target.suffix.lower() not in {".lua", ".luau"}:
-                raise ValueError("Invalid script selection.")
+            target, relative = _safe_target(root, relative)
+            target = target.resolve(strict=True)
+            if not target.is_file():
+                raise ValueError("Choose a regular script file.")
             content = _read_script_bytes_limited(target).decode("utf-8")
             self.proposal.delete("1.0", "end")
             self.proposal.insert("1.0", content)
@@ -906,7 +940,7 @@ class BloxBotWindow:
             messagebox.showinfo("Change applied", f"Verified backup created:\n{result['backup_file']}")
             self.refresh_backups()
             self.preview_diff()
-        except (OSError, ValueError, PermissionError) as exc:
+        except (OSError, ValueError) as exc:
             self.reviewed_sha256 = None
             self.reviewed_proposal_sha256 = None
             self.reviewed_script_path = None
@@ -983,7 +1017,7 @@ class BloxBotWindow:
             self.status.set(f"Created {result['target']} and verified its SHA-256.")
             messagebox.showinfo("Script created", f"Created and verified:\n{result['target']}")
             self.scan()
-        except (OSError, ValueError, PermissionError) as exc:
+        except (OSError, ValueError) as exc:
             self.reviewed_new_path = None
             self.reviewed_new_sha256 = None
             messagebox.showerror("Script not created", str(exc))
@@ -1014,7 +1048,7 @@ class BloxBotWindow:
             self.scan()
             if self.selected_script.get() == relative:
                 self.load_script()
-        except (OSError, ValueError, PermissionError) as exc:
+        except (OSError, ValueError) as exc:
             messagebox.showerror("Restore failed", str(exc))
 
 

@@ -46,7 +46,7 @@ class BloxBotScannerTests(unittest.TestCase):
             invalid.write_bytes(bytes((255, 254, 250)))
             result = scan_project(root)
             self.assertEqual(result["script_count"], 0)
-            self.assertEqual(result["unreadable_files"], [str(invalid)])
+            self.assertEqual(result["unreadable_files"], ["invalid.lua"])
 
     def test_prunes_hidden_dependency_and_symlink_directories(self):
         with tempfile.TemporaryDirectory() as folder:
