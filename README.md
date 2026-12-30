@@ -39,6 +39,18 @@ Puerta.lua | posible loadstring | línea 12
 Monedas.lua | duplicado de Monedas2.lua
 ```
 
+## Generar un sistema (sin IA)
+
+El primer sistema es **Monedas con tabla de puntos**: dos scripts hechos con plantillas, sin IA ni internet.
+
+1. En BloxBot, elige la carpeta de tu proyecto y pulsa **Generar sistema…**.
+2. Revisa cada script y dónde va en Studio.
+3. Pulsa **Guardar en la carpeta del proyecto** y confirma. Si algún archivo ya existe, no se guarda nada.
+4. BloxBot **no los mete en Studio**: en `ServerScriptService` crea un `Script` por cada uno y pega el código (botón **Copiar este script**).
+5. En `Workspace`, crea una `Part`, márcala **Anchored** y añádele la etiqueta (Tag) `Moneda`. Pulsa **Play** y tócala.
+
+Solo el servidor suma monedas; no hay ningún `RemoteEvent` para pedirlas. Esto no evita que un tramposo se teletransporte hasta una moneda. Las monedas **no se guardan** al salir del juego.
+
 ## IA local (opcional)
 
 BloxBot puede usar un modelo de IA que corre en tu propia PC con [Ollama](https://ollama.com/download). Está **apagada** cada vez que abres BloxBot. No necesita claves ni cuentas.

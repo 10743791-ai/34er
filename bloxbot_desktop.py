@@ -27,6 +27,7 @@ from bloxbot_changes import (
     restore_backup,
 )
 from bloxbot_report import prepare_report_export
+from bloxbot_systems import SYSTEMS, save_system
 from bloxbot_ai import (
     CLOUD_PRESETS, DEFAULT_MODEL, check_cloud, check_source, explain_warnings, suggest_fix,
 )
@@ -177,6 +178,8 @@ class BloxBotWindow:
         ttk.Label(new_row, text="Relative path, e.g. ServerScriptService/New.server.lua").pack(side="left", padx=6)
         template_row = ttk.Frame(outer)
         template_row.pack(fill="x", pady=2)
+        ttk.Button(template_row, text="Generar sistema…",
+                   command=self.open_systems).pack(side="right")
         ttk.Label(template_row, text="Starter template:").pack(side="left")
         self.template_box = ttk.Combobox(
             template_row, textvariable=self.script_template, state="readonly",
@@ -1159,6 +1162,74 @@ class BloxBotWindow:
             self.proposal.insert("1.0", text)
             self._write(self.diff_output, "Pulsa Preview diff para revisar la sugerencia de la IA.")
             self.status.set("Sugerencia de la IA (puede equivocarse). Revisa con Preview diff; nada se guardó.")
+
+    def open_systems(self):
+        """Window that shows a ready-made system and saves it only after approval."""
+        window = tk.Toplevel(self.root)
+        window.title("BloxBot: generar sistema")
+        window.geometry("760x680")
+        body = ttk.Frame(window, padding=12)
+        body.pack(fill="both", expand=True)
+
+        systems = ttk.Combobox(body, state="readonly", values=[s.name for s in SYSTEMS])
+        systems.pack(fill="x")
+        steps = ttk.Label(body, justify="left", wraplength=720)
+        steps.pack(anchor="w", pady=8)
+        files = ttk.Combobox(body, state="readonly")
+        files.pack(fill="x")
+        location = ttk.Label(body)
+        location.pack(anchor="w", pady=4)
+        buttons = ttk.Frame(body)
+        buttons.pack(side="bottom", fill="x", pady=(8, 0))
+        code = tk.Text(body, wrap="none", font=("Consolas", 9), padx=8, pady=8)
+        code.pack(fill="both", expand=True)
+
+        def current():
+            return SYSTEMS[systems.current()]
+
+        def show_file(_event=None):
+            item = current().files[files.current()]
+            location.configure(text="En Studio va en: " + item.location)
+            self._write(code, item.source)
+
+        def show_system(_event=None):
+            steps.configure(text=current().steps)
+            files.configure(values=[item.path for item in current().files])
+            files.current(0)
+            show_file()
+
+        def copy():
+            window.clipboard_clear()
+            window.clipboard_append(current().files[files.current()].source)
+            self.status.set("Script copiado. Pégalo en Studio.")
+
+        systems.bind("<<ComboboxSelected>>", show_system)
+        files.bind("<<ComboboxSelected>>", show_file)
+        ttk.Button(buttons, text="Copiar este script", command=copy).pack(side="left")
+        ttk.Button(buttons, text="Guardar en la carpeta del proyecto",
+                   command=lambda: self.save_generated(current(), window)).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Cerrar", command=window.destroy).pack(side="right")
+        systems.current(0)
+        show_system()
+        return window
+
+    def save_generated(self, system, parent=None):
+        try:
+            root = self._root()
+            paths = "\n".join(item.path for item in system.files)
+            if not messagebox.askyesno(
+                "Guardar sistema",
+                f"Se crearán estos archivos en:\n{root}\n\n{paths}\n\n"
+                "No se sobrescribe nada. ¿Guardar?",
+                parent=parent, default="no",
+            ):
+                return
+            save_system(root, system, approved=True)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("No se guardó", str(exc), parent=parent)
+            return
+        self.status.set("Sistema guardado. Cópialo a Studio; pulsa Scan project para verlo en la lista.")
+        messagebox.showinfo("Guardado", "Scripts guardados. Ahora cópialos en Studio.", parent=parent)
 
     def insert_template(self):
         templates = {
