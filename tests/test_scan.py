@@ -143,16 +143,16 @@ class BloxBotScannerTests(unittest.TestCase):
             root = Path(folder)
             marker = root / "should_not_exist.txt"
             (root / "main.py").write_text(
-                "import requests\\nrequests.get(url)\\n"
-                "exec(\\"open('should_not_exist.txt', 'w').write('bad')\\")\\n",
+                "import requests\nrequests.get(url)\n"
+                "exec(\\"open('should_not_exist.txt', 'w').write('bad')\\")\n",
                 encoding="utf-8",
             )
             (root / "web.js").write_text(
-                "const value = await fetch(url);\\neval(value);\\n",
+                "const value = await fetch(url);\neval(value);\n",
                 encoding="utf-8",
             )
             (root / "types.ts").write_text(
-                "const value = axios.get(url);\\nnew Function(value);\\n",
+                "const value = axios.get(url);\nnew Function(value);\n",
                 encoding="utf-8",
             )
             (root / "settings.json").write_text('{"fetch": true}', encoding="utf-8")
@@ -175,7 +175,7 @@ class BloxBotScannerTests(unittest.TestCase):
     def test_scans_duplicates_across_supported_languages_by_exact_content(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            same = "print('identical')\\n"
+            same = "print('identical')\n"
             (root / "one.py").write_text(same, encoding="utf-8")
             (root / "two.js").write_text(same, encoding="utf-8")
             result = scan_project(root)
