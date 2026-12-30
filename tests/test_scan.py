@@ -133,5 +133,49 @@ class BloxBotScannerTests(unittest.TestCase):
         self.assertIn("todo-marker", {item["code"] for item in reports["Notas.lua"]["findings"]})
         self.assertTrue(result["read_only"])
 
+
+    def test_scans_python_javascript_and_typescript_without_executing_them(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            marker = root / "should_not_exist.txt"
+            (root / "main.py").write_text(
+                "import requests\\nrequests.get(url)\\n"
+                "exec(\\"open('should_not_exist.txt', 'w').write('bad')\\")\\n",
+                encoding="utf-8",
+            )
+            (root / "web.js").write_text(
+                "const value = await fetch(url);\\neval(value);\\n",
+                encoding="utf-8",
+            )
+            (root / "types.ts").write_text(
+                "const value = axios.get(url);\\nnew Function(value);\\n",
+                encoding="utf-8",
+            )
+            (root / "settings.json").write_text('{"fetch": true}', encoding="utf-8")
+
+            result = scan_project(root)
+            reports = {item["path"]: item for item in result["analysis"]}
+            self.assertEqual(result["script_count"], 3)
+            self.assertEqual(
+                result["language_counts"],
+                {"JavaScript": 1, "Python": 1, "TypeScript": 1},
+            )
+            for path in ("main.py", "web.js", "types.ts"):
+                with self.subTest(path=path):
+                    levels = [f["nivel"] for f in reports[path]["findings"]]
+                    self.assertIn("alto", levels)
+                    self.assertIn("dynamic-code", {f["code"] for f in reports[path]["findings"]})
+            self.assertFalse(marker.exists())
+            self.assertTrue(result["read_only"])
+
+    def test_scans_duplicates_across_supported_languages_by_exact_content(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            same = "print('identical')\\n"
+            (root / "one.py").write_text(same, encoding="utf-8")
+            (root / "two.js").write_text(same, encoding="utf-8")
+            result = scan_project(root)
+            self.assertEqual(result["duplicate_groups"], [["one.py", "two.js"]])
+
 if __name__ == "__main__":
     unittest.main()
