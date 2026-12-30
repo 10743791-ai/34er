@@ -39,6 +39,19 @@ Puerta.lua | posible loadstring | línea 12
 Monedas.lua | duplicado de Monedas2.lua
 ```
 
+## IA local (opcional)
+
+BloxBot puede usar un modelo de IA que corre en tu propia PC con [Ollama](https://ollama.com/download). Está **apagada** cada vez que abres BloxBot. No necesita claves ni cuentas.
+
+1. Instala Ollama y ábrelo.
+2. En una ventana de comandos, escribe `ollama pull qwen2.5-coder:7b` (descarga de varios GB; necesita internet solo esta vez). En una PC con poca memoria prueba `qwen2.5-coder:3b` y escribe ese nombre en **Modelo**.
+3. En BloxBot, elige tu carpeta, pulsa **Scan project** y elige un script `.lua` o `.luau`.
+4. Marca **IA local (Ollama)**.
+5. Pulsa **Explicar avisos** o **Sugerir arreglo**.
+6. Una sugerencia solo aparece en el cuadro de propuesta. Para guardarla, pulsa **Preview diff**, revisa los cambios y pulsa **Apply approved change**. BloxBot pide confirmación y hace una copia de seguridad antes.
+
+Límites: scripts de hasta 16 KB, leídos desde la carpeta de tu PC (no directamente desde Studio). BloxBot solo se conecta a `127.0.0.1:11434` y rechaza los modelos en la nube de Ollama. Para apagar también las funciones en la nube dentro de Ollama, define la variable de Windows `OLLAMA_NO_CLOUD=1`.
+
 ## Privacidad
 
 - Todo corre en tu PC; no sube tu código a internet.
@@ -73,6 +86,6 @@ Los ocho archivos de ejemplo son pequeños y no contienen conexiones reales ni c
 
 ## Estado honesto
 
-Hoy BloxBot revisa y ayuda a ordenar tu proyecto. Todavía no genera código con IA automáticamente.
+Hoy BloxBot revisa y ayuda a ordenar tu proyecto. La IA local es opcional y sus respuestas pueden estar equivocadas: nunca cambia archivos por su cuenta.
 
 Más información: [detalles técnicos](docs/DETALLES_TECNICOS.md) · [licencia MIT](LICENSE).

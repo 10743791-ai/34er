@@ -165,6 +165,11 @@ def _mask_non_code(source):
     return "".join(code_chars), "".join(comment_chars)
 
 
+def _is_if_expression(code, position):
+    before = code[max(0, position - 200):position].rstrip()
+    return bool(re.search(r"(?:[=(\[{,+*/%^<>]|(?<!-)-|\.\.|\breturn|\band|\bor|\bnot)$", before))
+
+
 def analyze_source(path, class_name, source):
     if not isinstance(source, str):
         raise ValueError("Source must be text.")
@@ -276,6 +281,9 @@ def analyze_source(path, class_name, source):
             yield_count += 1
         else:
             keyword = event_match.group("keyword")
+            # "local x = if a then b else c" is an expression with no "end".
+            if keyword == "if" and _is_if_expression(code_only, event_match.start()):
+                continue
             if keyword in {"function", "if", "do", "repeat"}:
                 block_stack.append({"keyword": keyword})
             elif keyword == "until":
