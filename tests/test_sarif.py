@@ -136,5 +136,25 @@ class SarifExportTests(unittest.TestCase):
                     prepare_sarif_export(value)
 
 
+
+    def test_exports_spanish_risk_fields_and_sorts_high_before_medium(self):
+        report = {"ok": True, "scripts": [{
+            "path": "Main.lua", "findings": [
+                {"code": "network-request", "severity": "info", "nivel": "medio",
+                 "titulo": "Conexión a internet", "explicacion": "Puede traer datos.",
+                 "que_revisar": "Revisa el destino.", "line": 2, "message": "HTTP request."},
+                {"code": "require-asset", "severity": "warning", "nivel": "alto",
+                 "titulo": "Carga un módulo externo", "explicacion": "Carga un asset.",
+                 "que_revisar": "Verifica su origen.", "line": 1, "message": "Numeric require."},
+            ],
+        }]}
+        results = prepare_sarif_export(report)["runs"][0]["results"]
+        self.assertEqual([item["level"] for item in results], ["error", "warning"])
+        properties = results[0]["properties"]
+        self.assertEqual(properties["nivel"], "alto")
+        self.assertEqual(properties["titulo"], "Carga un módulo externo")
+        self.assertEqual(properties["explicacion"], "Carga un asset.")
+        self.assertEqual(properties["que_revisar"], "Verifica su origen.")
+
 if __name__ == "__main__":
     unittest.main()
