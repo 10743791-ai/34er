@@ -1,8 +1,8 @@
-"""Read-only Luau inventory, static review hints, and exact-duplicate scanner.
+"""Read-only inventory for Luau, Python, JavaScript, and TypeScript source files.
 
 Usage: py -3 bloxbot_scan.py "C:\\path\\to\\your\\project"
 No files are created, changed, or deleted. Heuristic findings are review hints,
-not proof of a defect or Luau syntax validation.
+not proof of a defect or full language syntax validation.
 """
 import argparse
 import hashlib
@@ -146,7 +146,7 @@ def scan_project(root):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Scan a Roblox project for Luau files, duplicates, and static review hints (read-only)."
+        description="Scan a project for supported source files, duplicates, and static review hints (read-only)."
     )
     parser.add_argument("folder", help="Project folder to scan")
     args = parser.parse_args()
@@ -155,7 +155,7 @@ def main():
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(f"Project: {result['root']}")
-    print(f"Luau scripts found: {result['script_count']}")
+    print(f"Source files found: {result['script_count']}")
     print(f"Source bytes analysed: {result['total_source_bytes']}")
     print("Languages: " + ", ".join(
         f"{language} ({count})"
