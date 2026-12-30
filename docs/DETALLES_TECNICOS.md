@@ -127,6 +127,8 @@ El análisis intenta ignorar comentarios y textos entre comillas al revisar patr
 
 Requisitos: Windows 10 u 11, Python 3.10 o posterior y solo la biblioteca estándar de Python. No necesitas paquetes externos ni una API de pago.
 
+No subas contraseñas, claves API ni credenciales privadas al repositorio.
+
 Para uso normal, inicia con **INICIAR_BLOXBOT.bat**. Si quieres separar el servicio y la ventana, inicia el servicio desde PowerShell:
 
 ```powershell
