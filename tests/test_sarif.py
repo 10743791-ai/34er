@@ -89,6 +89,7 @@ class SarifExportTests(unittest.TestCase):
             "analysis": [{
                 "path": "ServerScriptService\\Main.server.lua",
                 "class_name": "Script file",
+                "language": "Python",
                 "sha256": "private-hash",
                 "source": "private code",
                 "findings": [{
@@ -105,6 +106,7 @@ class SarifExportTests(unittest.TestCase):
         self.assertEqual(run["properties"]["analysisScope"], "local-project-folder")
         self.assertFalse(run["properties"]["locationsUseRobloxExplorerPaths"])
         self.assertTrue(run["properties"]["locationsUseLocalProjectPaths"])
+        self.assertEqual(finding["properties"]["language"], "Python")
         self.assertEqual(
             finding["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
             "ServerScriptService/Main.server.lua",
