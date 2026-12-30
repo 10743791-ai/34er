@@ -9,9 +9,14 @@ Funciona en tu PC junto a Roblox Studio. Es para creadores que tienen muchos scr
 ## Qué revisa
 
 - Scripts duplicados.
-- Posibles usos de `loadstring`.
-- TODO olvidados.
-- Loops que pueden congelar tu juego.
+- `require(123...)` o `rbxassetid` para cargar módulos externos (riesgo alto). No marca `require(script.Parent.Modulo)`.
+- `HttpGet`, `HttpPost` y `RequestAsync` para conexiones a internet (riesgo medio). `DataStore:GetAsync()` no se marca por sí solo.
+- `InsertService:LoadAsset()` para cargar recursos (riesgo medio).
+- Texto posiblemente oculto: `string.char` con 8 o más números o cadenas con 8 o más escapes (riesgo medio).
+- Posibles usos de `loadstring` (riesgo alto). Si se combina con una petición HTTP, BloxBot eleva el aviso y explica que podría bajar código y ejecutarlo.
+- TODO olvidados y loops que pueden congelar tu juego.
+
+Cada aviso incluye nivel (alto, medio o bajo), título, explicación y qué revisar. Son pistas para revisar a mano, no pruebas de que exista una backdoor.
 
 Ejemplo ilustrativo de reporte:
 
@@ -43,14 +48,14 @@ Consulta la [guía de instalación paso a paso](docs/GUIA_DE_INSTALACION.md) si 
 
 ## Pruébalo en 1 minuto
 
-La carpeta `ejemplo-para-probar` contiene cuatro archivos Lua de muestra. Para probar el escáner local:
+La carpeta `ejemplo-para-probar` contiene cinco archivos Lua de muestra. Para probar el escáner local:
 
 1. Abre BloxBot.
 2. Pulsa **Choose folder…** y elige la carpeta `ejemplo-para-probar`.
 3. Pulsa **Scan project**.
-4. Debes ver el grupo duplicado de `Monedas.lua` y `Monedas2.lua`, el posible uso de `loadstring` en `Puerta.lua` y la pista TODO de `Notas.lua`.
+4. El escaneo de ejemplo muestra el grupo duplicado `Monedas.lua` y `Monedas2.lua`, `loadstring` en `Puerta.lua`, la nota TODO de `Notas.lua` y `string.char` con ocho números en `Sospechoso.lua` (riesgo medio).
 
-Es un ejemplo falso y seguro: el texto de `loadstring` solo se analiza, no se ejecuta. Escanear no modifica ningún archivo.
+Es un ejemplo falso y seguro: `Sospechoso.lua` solo construye la palabra “BloxBot!” en memoria; no conecta a internet ni carga assets. El texto de `loadstring` de `Puerta.lua` solo se analiza, no se ejecuta. Escanear no modifica ningún archivo.
 
 ## Estado honesto
 
