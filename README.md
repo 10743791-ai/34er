@@ -39,6 +39,17 @@ Si no tienes Python, descárgalo desde [Python para Windows](https://www.python.
 
 Consulta la [guía de instalación paso a paso](docs/GUIA_DE_INSTALACION.md) si necesitas ayuda para importar el plugin o aprobar la conexión local.
 
+## Pruébalo en 1 minuto
+
+La carpeta `ejemplo-para-probar` contiene cuatro archivos Lua de muestra. Para probar el escáner local:
+
+1. Abre BloxBot.
+2. Pulsa **Choose folder…** y elige la carpeta `ejemplo-para-probar`.
+3. Pulsa **Scan project**.
+4. Debes ver el grupo duplicado de `Monedas.lua` y `Monedas2.lua`, el posible uso de `loadstring` en `Puerta.lua` y la pista TODO de `Notas.lua`.
+
+Es un ejemplo falso y seguro: el texto de `loadstring` solo se analiza, no se ejecuta. Escanear no modifica ningún archivo.
+
 ## Estado honesto
 
 Hoy BloxBot revisa y ayuda a ordenar tu proyecto. Todavía no genera código con IA automáticamente.
