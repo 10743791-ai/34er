@@ -168,5 +168,67 @@ class BloxBotAnalysisTests(unittest.TestCase):
         self.assertEqual(result["possible_unreferenced_modules"], [])
 
 
+
+    def test_require_asset_ids_are_high_but_local_modules_are_ignored(self):
+        numeric = analyze_source("A", "Script", "local module = require(123456789)\\n")
+        asset = analyze_source("A", "Script", 'local module = require("rbxassetid://123456789")\\n')
+        local = analyze_source("A", "Script", "local module = require(script.Parent.Modulo)\\n")
+        self.assertEqual(numeric["findings"][0]["nivel"], "alto")
+        self.assertIn("require-asset", {f["code"] for f in asset["findings"]})
+        self.assertNotIn("require-asset", {f["code"] for f in local["findings"]})
+
+    def test_http_methods_are_medium_but_datastore_getasync_is_ignored(self):
+        for method in ("HttpGet", "HttpPost", "RequestAsync"):
+            with self.subTest(method=method):
+                result = analyze_source("A", "Script", f"service:{method}(url)\\n")
+                finding = next(f for f in result["findings"] if f["code"] == "network-request")
+                self.assertEqual(finding["nivel"], "medio")
+        datastore = analyze_source("A", "Script", "store:GetAsync(key)\\n")
+        self.assertNotIn("network-request", {f["code"] for f in datastore["findings"]})
+
+    def test_insertservice_loadasset_is_medium(self):
+        result = analyze_source("A", "Script", "InsertService:LoadAsset(123)\\n")
+        finding = next(f for f in result["findings"] if f["code"] == "insertservice-loadasset")
+        self.assertEqual(finding["nivel"], "medio")
+
+    def test_encoded_string_rules_require_eight_or_more_values_or_escapes(self):
+        long_char = analyze_source("A", "Script", "local x = string.char(1,2,3,4,5,6,7,8)\\n")
+        short_char = analyze_source("A", "Script", "local x = string.char(65,66)\\n")
+        escaped = analyze_source("A", "Script", r'local x = "\\065\\066\\067\\068\\069\\070\\071\\072"' + "\\n")
+        self.assertIn("encoded-string", {f["code"] for f in long_char["findings"]})
+        self.assertNotIn("encoded-string", {f["code"] for f in short_char["findings"]})
+        self.assertIn("encoded-string", {f["code"] for f in escaped["findings"]})
+        self.assertEqual(next(f for f in escaped["findings"] if f["code"] == "encoded-string")["nivel"], "medio")
+
+    def test_new_patterns_inside_comments_and_ordinary_strings_are_ignored(self):
+        source = (
+            "-- require(123456789) HttpGet(url) InsertService:LoadAsset(3)\\n"
+            'local note = "require(123456789) HttpGet(url) string.char(1,2,3,4,5,6,7,8)"\\n'
+        )
+        result = analyze_source("A", "Script", source)
+        self.assertFalse({
+            "require-asset", "network-request", "insertservice-loadasset", "encoded-string",
+        } & {f["code"] for f in result["findings"]})
+
+    def test_loadstring_and_http_request_promote_combination_to_high(self):
+        result = analyze_source(
+            "A", "Script", "local code = game:HttpGet(url)\\nloadstring(code)()\\n"
+        )
+        combined = [
+            f for f in result["findings"]
+            if f["code"] in {"dynamic-code", "network-request"}
+        ]
+        self.assertEqual(len(combined), 2)
+        self.assertTrue(all(f["nivel"] == "alto" for f in combined))
+        self.assertTrue(all("bajar código de internet" in f["explicacion"] for f in combined))
+
+    def test_findings_are_sorted_by_risk_level(self):
+        result = analyze_source(
+            "A", "Script",
+            "-- TODO: later\\nwait(1)\\nlocal x = game:HttpGet(url)\\nrequire(123)\\n"
+        )
+        levels = [f["nivel"] for f in result["findings"]]
+        self.assertEqual(levels, sorted(levels, key={"alto": 0, "medio": 1, "bajo": 2}.get))
+
 if __name__ == "__main__":
     unittest.main()
