@@ -104,6 +104,31 @@ class BloxBotAnalysisTests(unittest.TestCase):
             {finding["code"] for finding in result["findings"]},
         )
 
+    def test_multiline_require_asset_is_detected_and_local_is_ignored(self):
+        numeric = analyze_source("A", "Script", "local m = require(\n123456789)\n")
+        asset = analyze_source("A", "Script", 'local m = require(\n"rbxassetid://123456789")\n')
+        local = analyze_source("A", "Script", "local m = require(\nscript.Parent.Modulo)\n")
+        self.assertIn("require-asset", {f["code"] for f in numeric["findings"]})
+        self.assertIn("require-asset", {f["code"] for f in asset["findings"]})
+        self.assertNotIn("require-asset", {f["code"] for f in local["findings"]})
+
+    def test_loadstring_local_alias_calls_are_flagged(self):
+        aliased = analyze_source("A", "Script", "local f = loadstring\nf(code)\n")
+        unused = analyze_source("A", "Script", "local f = loadstring\nprint(f)\n")
+        self.assertIn("dynamic-code", {f["code"] for f in aliased["findings"]})
+        self.assertNotIn("dynamic-code", {f["code"] for f in unused["findings"]})
+
+    def test_yield_inside_nested_function_does_not_excuse_outer_loop(self):
+        result = analyze_source(
+            "Main", "Script",
+            "while true do\n"
+            "    local function helper() task.wait() end\n"
+            "    print('busy')\n"
+            "end\n",
+        )
+        busy = [f for f in result["findings"] if f["code"] == "possible-busy-loop"]
+        self.assertEqual([f["line"] for f in busy], [1])
+
     def test_method_named_wait_is_not_legacy_global_wait(self):
         result = analyze_source(
             "Main", "Script", "object:wait(1)\nobject:spawn(fn)\nobject:delay(1, fn)\n"

@@ -1,11 +1,16 @@
+import importlib.util
 import queue
 import unittest
 from http.client import IncompleteRead
 from unittest.mock import MagicMock, patch
 
-from bloxbot_desktop import BloxBotWindow
+if importlib.util.find_spec("tkinter") is not None:
+    from bloxbot_desktop import BloxBotWindow
+else:  # Headless/minimal environments without Tcl/Tk: skip, don't error.
+    BloxBotWindow = None
 
 
+@unittest.skipUnless(BloxBotWindow is not None, "tkinter is not available")
 class DesktopWorkerTests(unittest.TestCase):
     def test_incomplete_http_read_is_reported_to_the_polling_queue(self):
         window = object.__new__(BloxBotWindow)

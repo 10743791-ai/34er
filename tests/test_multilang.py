@@ -89,6 +89,84 @@ class MultiLanguageAnalysisTests(unittest.TestCase):
         levels = [item["nivel"] for item in result["findings"]]
         self.assertEqual(levels, sorted(levels, key={"alto": 0, "medio": 1, "bajo": 2}.get))
 
+    def test_javascript_regex_literals_do_not_hide_or_invent_code(self):
+        # A regex containing a quote must not start a fake string that
+        # swallows the following real code (regression: eval was missed).
+        result = analyze_multilang_source(
+            "regex.js", "const r = /'/; eval(value);\nlet y = 'z';\n", "JavaScript"
+        )
+        self.assertIn("dynamic-code", {item["code"] for item in result["findings"]})
+
+        # Code-shaped text inside a regex literal is not executed code.
+        result = analyze_multilang_source(
+            "regex.js", "const r = /eval(/;\nconst s = /fetch\\(/;\n", "JavaScript"
+        )
+        self.assertEqual(result["findings"], [])
+
+    def test_javascript_division_is_not_a_regex(self):
+        result = analyze_multilang_source(
+            "math.js", "let total = a / b / c;\nfetch(url);\n", "JavaScript"
+        )
+        self.assertEqual(
+            [item["code"] for item in result["findings"]], ["network-request"]
+        )
+
+    def test_javascript_template_substitutions_are_code(self):
+        source = (
+            "const msg = `value ${eval(payload)}`;\n"
+            "const nested = `a ${`b ${fetch(url)}`} c`;\n"
+        )
+        result = analyze_multilang_source("tpl.js", source, "JavaScript")
+        codes = {item["code"] for item in result["findings"]}
+        self.assertIn("dynamic-code", codes)
+        self.assertIn("network-request", codes)
+
+    def test_python_fstring_substitutions_are_code_but_literal_text_is_not(self):
+        source = (
+            'label = f"eval(fake) requests.get(fake) {eval(real)}"\n'
+            'other = f"{{eval}}"\n'
+        )
+        result = analyze_multilang_source("fstring.py", source, "Python")
+        dynamics = [i for i in result["findings"] if i["code"] == "dynamic-code"]
+        self.assertEqual(len(dynamics), 1)
+        self.assertEqual(dynamics[0]["line"], 1)
+        self.assertNotIn(
+            "network-request", {item["code"] for item in result["findings"]}
+        )
+
+    def test_python_import_aliases_are_followed(self):
+        cases = (
+            ("import subprocess as sp\nsp.run(command)\n", "process-execution"),
+            ("from subprocess import run as execute\nexecute(command)\n", "process-execution"),
+            ("from subprocess import Popen\nPopen(command)\n", "process-execution"),
+            ("import requests as rq\nrq.get(url)\n", "network-request"),
+            ("import importlib\nimportlib.import_module(name)\n", "dynamic-code"),
+            ("value = __import__('os')\n", "dynamic-code"),
+        )
+        for source, expected in cases:
+            with self.subTest(source=source):
+                result = analyze_multilang_source("alias.py", source, "Python")
+                self.assertIn(expected, {item["code"] for item in result["findings"]})
+
+    def test_python_bare_run_without_subprocess_import_is_not_flagged(self):
+        result = analyze_multilang_source("app.py", "run(task)\n", "Python")
+        self.assertEqual(result["findings"], [])
+
+    def test_javascript_child_process_destructuring_is_followed(self):
+        cases = (
+            "const { exec } = require('child_process');\nexec(command);\n",
+            "const { exec: runIt } = require('child_process');\nrunIt(command);\n",
+            "import { spawnSync } from 'child_process';\nspawnSync(command);\n",
+            "import { exec as runIt } from 'child_process';\nrunIt(command);\n",
+        )
+        for source in cases:
+            with self.subTest(source=source):
+                result = analyze_multilang_source("worker.js", source, "JavaScript")
+                self.assertIn(
+                    "process-execution",
+                    {item["code"] for item in result["findings"]},
+                )
+
     def test_rejects_unknown_language(self):
         with self.assertRaises(ValueError):
             analyze_multilang_source("file.rb", "puts 'hello'", "Ruby")

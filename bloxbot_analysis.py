@@ -210,15 +210,6 @@ def analyze_source(path, class_name, source):
                 "message": "Contains a TODO/FIXME/HACK marker that may need attention.",
             })
 
-        # High-risk require() of a numeric asset ID; local ModuleScripts stay valid.
-        for require_match in re.finditer(r"\brequire\s*\((?P<arg>[^()\n]*)\)", code_line, re.I):
-            argument = require_match.group("arg").strip()
-            original_line = lines[line_number - 1] if line_number <= len(lines) else ""
-            asset_uri = re.match(r""" \brequire\s*\(\s*["']rbxassetid://\d+["']\s*\)""".lstrip(), original_line[require_match.start():], re.I)
-            if re.fullmatch(r"\d+", argument) or asset_uri:
-                add_finding({"code": "require-asset", "severity": "warning",
-                             "line": line_number, "message": "Uses require() with a numeric Roblox asset ID."})
-
         if re.search(r"\bInsertService\s*[:.]\s*LoadAsset\s*\(", code_line, re.I):
             add_finding({"code": "insertservice-loadasset", "severity": "info",
                          "line": line_number, "message": "Uses InsertService:LoadAsset() to load a Roblox asset."})
@@ -229,6 +220,23 @@ def analyze_source(path, class_name, source):
                 add_finding({"code": "encoded-string", "severity": "info",
                              "line": line_number, "message": "Uses string.char() with eight or more numeric values."})
 
+    # High-risk require() of a numeric asset ID; local ModuleScripts stay
+    # valid. Searched over the whole masked source so calls split across
+    # lines are found too. String contents are blank in code_only, so the
+    # rbxassetid:// form is checked against the original slice (offsets are
+    # preserved by the masker); requires in strings/comments never match.
+    for require_match in re.finditer(r"\brequire\s*\(\s*(?P<arg>[^()]*)\)", code_only, re.I):
+        argument = require_match.group("arg").strip()
+        original_segment = source[require_match.start():require_match.end()]
+        asset_uri = re.match(
+            r"""\brequire\s*\(\s*["']rbxassetid://\d+["']\s*\)""",
+            original_segment, re.I,
+        )
+        if re.fullmatch(r"\d+", argument) or asset_uri:
+            require_line = code_only.count("\n", 0, require_match.start()) + 1
+            add_finding({"code": "require-asset", "severity": "warning",
+                         "line": require_line, "message": "Uses require() with a numeric Roblox asset ID."})
+
     for string_line, escape_count in _encoded_string_lines(source, comments_only):
         add_finding({"code": "encoded-string", "severity": "info", "line": string_line,
                      "message": f"Contains a quoted string with {escape_count} encoded escapes."})
@@ -238,7 +246,26 @@ def analyze_source(path, class_name, source):
         add_finding({"code": "network-request", "severity": "info", "line": http_line,
                      "message": "Uses an HTTP request method; review the remote destination."})
 
-    has_loadstring = bool(re.search(r"\bloadstring\s*\(", code_only, re.I))
+    # Alias indirection: ``local f = loadstring`` followed by ``f(code)``.
+    loadstring_alias_calls = []
+    alias_names = {
+        match.group(1)
+        for match in re.finditer(
+            r"(?<![\w.])local\s+([A-Za-z_]\w*)\s*=\s*loadstring\b", code_only, re.I)
+    }
+    for alias in sorted(alias_names):
+        if alias.lower() == "loadstring":
+            continue
+        for call in re.finditer(rf"(?<![\w.:]){re.escape(alias)}\s*\(", code_only, re.I):
+            loadstring_alias_calls.append(call)
+            alias_line = code_only.count("\n", 0, call.start()) + 1
+            add_finding({"code": "dynamic-code", "severity": "warning",
+                         "line": alias_line,
+                         "message": "Uses a local alias of loadstring to execute dynamic code."})
+
+    has_loadstring = bool(
+        re.search(r"\bloadstring\s*\(", code_only, re.I) or loadstring_alias_calls
+    )
     has_http = bool(re.search(r"\b(?:HttpGet|HttpPost|RequestAsync)\s*\(", code_only, re.I))
     if has_loadstring and has_http:
         for finding in findings:
@@ -248,7 +275,6 @@ def analyze_source(path, class_name, source):
                                 "que_revisar": "Verifica el destino, el contenido descargado y por qué se ejecuta."})
 
     block_stack = []
-    yield_count = 0
     current_line = 1
     previous_position = 0
 
@@ -270,10 +296,17 @@ def analyze_source(path, class_name, source):
             block_stack.append({
                 "keyword": "do",
                 "loop_line": event_line,
-                "yield_count": yield_count,
+                "has_yield": False,
             })
         elif event_match.group("yield"):
-            yield_count += 1
+            # A yield only excuses loops enclosing it in the same function:
+            # stop at the nearest enclosing function boundary so a wait()
+            # inside a nested function definition cannot hide a busy loop.
+            for block in reversed(block_stack):
+                if block.get("keyword") == "function":
+                    break
+                if "loop_line" in block:
+                    block["has_yield"] = True
         else:
             keyword = event_match.group("keyword")
             if keyword in {"function", "if", "do", "repeat"}:
@@ -283,17 +316,11 @@ def analyze_source(path, class_name, source):
                     block_stack.pop()
             elif keyword == "end" and block_stack:
                 block = block_stack.pop()
-                if (
-                    "loop_line" in block
-                    and block["yield_count"] == yield_count
-                ):
+                if "loop_line" in block and not block["has_yield"]:
                     report_busy_loop(block["loop_line"])
 
     for block in block_stack:
-        if (
-            "loop_line" in block
-            and block["yield_count"] == yield_count
-        ):
+        if "loop_line" in block and not block.get("has_yield", False):
             report_busy_loop(block["loop_line"])
 
     return {
