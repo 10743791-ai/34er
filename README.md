@@ -51,6 +51,20 @@ El primer sistema es **Monedas con tabla de puntos**: dos scripts hechos con pla
 
 Solo el servidor suma monedas; no hay ningún `RemoteEvent` para pedirlas. Esto no evita que un tramposo se teletransporte hasta una moneda. Las monedas **no se guardan** al salir del juego.
 
+## Asistente con memoria del proyecto
+
+Pregunta sobre tu proyecto con la IA local o en la nube (actívala primero; ver abajo).
+
+1. Elige la carpeta, pulsa **Scan project** y luego **Asistente y memoria…**.
+2. Guarda notas cortas (por ejemplo: "La moneda del juego se llama Monedas"). Puedes verlas y borrarlas.
+3. Escribe una pregunta, elige qué incluir y pulsa **Preguntar**.
+
+- Las notas se guardan sin cifrar en `.bloxbot_memory.json`, dentro de la carpeta del proyecto. Si compartes la carpeta, se van con ella. No pongas contraseñas ni claves.
+- Las preguntas y respuestas **no se guardan**, y el asistente no recuerda la pregunta anterior.
+- La lista de scripts y avisos es la del último **Scan project**. El código solo se incluye si marcas la casilla (un script, máximo 16 KB).
+- Con la IA en la nube, antes de enviar verás **todo** el texto que saldrá de tu PC.
+- El asistente solo responde; no cambia archivos.
+
 ## IA local (opcional)
 
 BloxBot puede usar un modelo de IA que corre en tu propia PC con [Ollama](https://ollama.com/download). Está **apagada** cada vez que abres BloxBot. No necesita claves ni cuentas.
