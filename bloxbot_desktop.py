@@ -28,7 +28,9 @@ from bloxbot_changes import (
 )
 from bloxbot_report import prepare_report_export
 from bloxbot_systems import SYSTEMS, save_system
+from bloxbot_memory import add_note, delete_note, load_notes, project_summary
 from bloxbot_ai import (
+    ask_assistant, assistant_messages,
     CLOUD_PRESETS, DEFAULT_MODEL, check_cloud, check_source, explain_warnings, suggest_fix,
 )
 from bloxbot_sarif import prepare_project_sarif_export, prepare_sarif_export
@@ -72,6 +74,7 @@ class BloxBotWindow:
         self.ai_cloud_url.trace_add("write", lambda *_: self.ai_key.set(""))
         self._ai_results = queue.Queue()
         self._ai_running = False
+        self._assistant_answer = None
         self.connection = tk.StringVar(value="Studio: comprobando conexión local…")
         self._connection_results = queue.Queue()
         self._studio_scan_results = queue.Queue()
@@ -232,6 +235,8 @@ class BloxBotWindow:
         action_row = ttk.Frame(outer)
         action_row.pack(fill="x", pady=4)
         ttk.Button(action_row, text="Preview diff", command=self.preview_diff).pack(side="left")
+        ttk.Button(action_row, text="Asistente y memoria…",
+                   command=self.open_assistant).pack(side="right")
         ttk.Button(action_row, text="Apply approved change", command=self.apply_change).pack(side="left", padx=6)
         ttk.Button(action_row, text="Refresh backups", command=self.refresh_backups).pack(side="left")
 
@@ -1142,6 +1147,9 @@ class BloxBotWindow:
 
         self._ai_running = False
         self.toggle_ai()
+        if kind == "assist":
+            self._show_assistant_answer(context, text, error)
+            return
         if not (self.ai_enabled.get() or self.ai_cloud.get()):
             self.status.set("IA desactivada. La respuesta se descartó.")
         elif error:
@@ -1162,6 +1170,177 @@ class BloxBotWindow:
             self.proposal.insert("1.0", text)
             self._write(self.diff_output, "Pulsa Preview diff para revisar la sugerencia de la IA.")
             self.status.set("Sugerencia de la IA (puede equivocarse). Revisa con Preview diff; nada se guardó.")
+
+    def open_assistant(self):
+        """Ask about the project, using notes the user can see and delete."""
+        try:
+            root = self._root()
+            load_notes(root)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Asistente", str(exc))
+            return None
+        window = tk.Toplevel(self.root)
+        window.title("BloxBot: asistente y memoria")
+        window.geometry("720x700")
+        body = ttk.Frame(window, padding=12)
+        body.pack(fill="both", expand=True)
+
+        ttk.Label(body, text="Memoria de este proyecto (se guarda en tu PC)").pack(anchor="w")
+        notes = tk.Listbox(body, height=6)
+        notes.pack(fill="x", pady=4)
+        note_row = ttk.Frame(body)
+        note_row.pack(fill="x")
+        note = ttk.Entry(note_row)
+        note.pack(side="left", fill="x", expand=True)
+
+        def refresh(items):
+            notes.delete(0, "end")
+            for item in items:
+                notes.insert("end", item)
+
+        def change(action):
+            try:
+                refresh(action())
+            except (OSError, ValueError) as exc:
+                messagebox.showerror("Memoria", str(exc), parent=window)
+                return False
+            return True
+
+        def add():
+            if change(lambda: add_note(root, note.get())):
+                note.delete(0, "end")
+
+        def delete():
+            chosen = notes.curselection()
+            change(lambda: delete_note(root, chosen[0] if chosen else -1))
+
+        ttk.Button(note_row, text="Guardar nota", command=add).pack(side="left", padx=6)
+        ttk.Button(note_row, text="Borrar elegida", command=delete).pack(side="left")
+        refresh(load_notes(root))
+
+        use_notes = tk.BooleanVar(window, value=True)
+        use_project = tk.BooleanVar(window, value=True)
+        use_script = tk.BooleanVar(window, value=False)
+        for text, variable in (
+            ("Usar mis notas", use_notes),
+            ("Usar lista de scripts y avisos (del último Scan project)", use_project),
+            ("Incluir el código del script elegido en la ventana principal", use_script),
+        ):
+            ttk.Checkbutton(body, text=text, variable=variable).pack(anchor="w")
+
+        ttk.Label(body, text="Tu pregunta:").pack(anchor="w", pady=(8, 0))
+        question = tk.Text(body, height=3, wrap="word")
+        question.pack(fill="x", pady=4)
+        ask = ttk.Button(body, text="Preguntar", command=lambda: self.ask_project(
+            root, question.get("1.0", "end-1c"), use_notes.get(), use_project.get(),
+            use_script.get(), window))
+        ask.pack(anchor="w")
+        ttk.Label(body, text="Respuesta (puede equivocarse; no se guarda ni cambia archivos):").pack(
+            anchor="w", pady=(8, 0))
+        answer = tk.Text(body, wrap="word", state="disabled", padx=8, pady=8)
+        answer.pack(fill="both", expand=True)
+        self._assistant_answer = answer
+        window.ask_button = ask
+        return window
+
+    def ask_project(self, root, question, use_notes, use_project, use_script, parent=None):
+        cloud_on = self.ai_cloud.get()
+        if self._closing:
+            return
+        try:
+            if self._ai_running:
+                raise ValueError("La IA todavía está respondiendo. Espera un momento.")
+            if not (cloud_on or self.ai_enabled.get()):
+                raise ValueError("Activa primero la IA local o la IA en la nube en la ventana principal.")
+            if self._root() != root:
+                raise ValueError("Cambiaste de carpeta. Cierra y vuelve a abrir el asistente.")
+            notes = load_notes(root) if use_notes else []
+            summary = ""
+            if use_project:
+                scan = self._last_project_scan
+                if not scan or scan.get("root") != str(root):
+                    raise ValueError("Pulsa primero Scan project, o desmarca la lista de scripts.")
+                summary = project_summary(scan)
+            script = None
+            if use_script:
+                relative = self.selected_script.get()
+                if not relative:
+                    raise ValueError("Elige un script en la ventana principal.")
+                target, relative = _safe_target(root, relative)
+                script = (relative, _read_script_bytes_limited(target).decode("utf-8"))
+            messages = assistant_messages(question, notes, summary, script)
+            model, cloud = self.ai_model.get(), None
+            if cloud_on:
+                url, model, key, host = check_cloud(
+                    self.ai_cloud_url.get(), self.ai_cloud_model.get(), self.ai_key.get())
+                if not self.confirm_send(host, model, messages[-1]["content"], parent):
+                    self.status.set("No se envió nada.")
+                    return
+                cloud = (url, key)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Asistente", str(exc), parent=parent)
+            return
+
+        self._ai_running = True
+        self.toggle_ai()
+        self._write(self._assistant_answer, "Consultando la IA… puede tardar unos minutos.")
+        threading.Thread(
+            target=self._run_assistant, args=(model, messages, self.folder.get(), cloud), daemon=True,
+        ).start()
+        self.root.after(100, self._poll_ai)
+
+    def confirm_send(self, host, model, content, parent=None):
+        """Show everything that would leave the computer. Closing the window means no."""
+        window = tk.Toplevel(parent or self.root)
+        window.title("Enviar a internet")
+        window.geometry("640x520")
+        body = ttk.Frame(window, padding=12)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, wraplength=600, justify="left", text=(
+            f"TODO el texto de abajo SALDRÁ de tu PC hacia:\n{host}\nModelo: {model}\n\n"
+            "Incluye tu pregunta y, si aparecen, tus notas, nombres de scripts, avisos y código. "
+            "El proveedor puede guardarlo o usarlo, y puede cobrarte."
+        )).pack(anchor="w")
+        accepted = tk.BooleanVar(window, value=False)
+        buttons = ttk.Frame(body)
+        buttons.pack(side="bottom", fill="x", pady=(8, 0))
+        preview = tk.Text(body, wrap="word", padx=8, pady=8)
+        preview.pack(fill="both", expand=True, pady=8)
+        self._write(preview, content)
+
+        def send():
+            accepted.set(True)
+            window.destroy()
+
+        ttk.Button(buttons, text="Enviar", command=send).pack(side="left")
+        cancel = ttk.Button(buttons, text="No enviar", command=window.destroy)
+        cancel.pack(side="right")
+        cancel.focus_set()
+        window.transient(parent or self.root)
+        window.wait_visibility()
+        window.grab_set()
+        window.wait_window()
+        return accepted.get()
+
+    def _run_assistant(self, model, messages, folder, cloud):
+        try:
+            self._ai_results.put(("assist", folder, ask_assistant(model, messages, cloud), None))
+        except ValueError as exc:
+            self._ai_results.put(("assist", folder, None, str(exc)))
+        except Exception as exc:
+            self._ai_results.put(("assist", folder, None, f"Error inesperado de la IA ({type(exc).__name__})."))
+
+    def _show_assistant_answer(self, folder, text, error):
+        if not (self.ai_enabled.get() or self.ai_cloud.get()):
+            text = "IA desactivada. La respuesta se descartó."
+        elif folder != self.folder.get():
+            text = "Cambiaste de carpeta. La respuesta se descartó."
+        elif error:
+            text = error
+        try:
+            self._write(self._assistant_answer, text)
+        except tk.TclError:
+            pass  # the assistant window was closed
 
     def open_systems(self):
         """Window that shows a ready-made system and saves it only after approval."""
